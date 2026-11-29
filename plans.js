@@ -128,9 +128,64 @@
     });
     h += '<div class="muted2">' + L("pl_win") + '</div>';
     body.innerHTML = h;
-    if (!(me && me.mpesa)) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan and follow the steps.</li><li>Pay by M-Pesa to 0701244268.</li><li>Email your payment proof with the button.</li><li>Type the activation code you receive below.</li>'; else $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li><li>Type your Safaricom number and tap Send M-Pesa request.</li><li>Enter your M-Pesa PIN when your phone asks.</li><li>Your plan starts automatically. Having a code from the owner (school or family plan)? Type it below.</li>';
+    if (me && !me.mpesa && me.code === false && me.paystack) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li><li>Tap Pay online and pay on the Paystack page with M-Pesa, Airtel Money or a card. Use the same email as your Nesty account.</li><li>Come back here. Your plan starts by itself.</li>';
+    else if (!(me && me.mpesa)) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan and follow the steps.</li><li>Pay by M-Pesa to 0701244268.</li><li>Email your payment proof with the button.</li><li>Type the activation code you receive below.</li>'; else $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li><li>Type your Safaricom number and tap Send M-Pesa request.</li><li>Enter your M-Pesa PIN when your phone asks.</li><li>Your plan starts automatically. Having a code from the owner (school or family plan)? Type it below.</li>';
     if (payFor && $("pay_" + payFor.plan)) showPay(payFor.plan, payFor.period, true);
   };
+
+  function psBlock(id, period, price) {
+    var em = me && me.email ? E(me.email) : "";
+    return '<div class="psb" style="margin-top:10px;padding-top:10px;border-top:1px dashed #0003"><b>🌍 Pay online: M-Pesa, Airtel Money or card</b>' +
+      '<div class="st">1. Tap the button and pay exactly <b>' + money(price) + '</b> on the Paystack page.' + (em ? '<br>2. Use this email: <b>' + em + '</b>' : '<br>2. Use the email of your Nesty account.') + '<br>3. Come back here. Your plan starts by itself in a few seconds.</div>' +
+      '<button class="go" data-psopen="' + id + '|' + period + '">Pay ' + money(price) + ' online</button> <button class="go" style="background:#555" data-pscheck="' + id + '|' + period + '">I have paid</button>' +
+      '<div class="st" style="margin-top:8px">Paid with a different email? Type your Paystack payment reference:</div>' +
+      '<input id="psr_' + id + '" placeholder="Payment reference" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="go" data-psref="' + id + '|' + period + '">Activate with reference</button>' +
+      '<div class="st" id="psst_' + id + '"></div></div>';
+  }
+  function psSt(id, txt, cls) { var s = $("psst_" + id); if (s) { s.textContent = txt; s.className = "st " + (cls || ""); } }
+  var psPoll = null;
+  async function psClaim(id, period, ref, quiet) {
+    try {
+      var d = await api("/api/paystack/claim", { plan: id, period: period, ref: ref || "" });
+      if (d && d.ok) {
+        clearInterval(psPoll); try { localStorage.removeItem("nestyPsPending"); } catch (e) {}
+        payFor = null;
+        toast("🎉 Payment received. " + (PLAN_DATA[d.plan] ? PLAN_DATA[d.plan].n : "Your plan") + " is active!");
+        await loadMe(); renderPlans();
+        return true;
+      }
+      if (d && d.error) { psSt(id, d.error, "bad"); clearInterval(psPoll); }
+      else if (!quiet) psSt(id, "I do not see the payment yet. If you just paid, wait a few seconds and tap I have paid again.", "");
+    } catch (e) { if (!quiet) psSt(id, "Network problem. Please try again.", "bad"); }
+    return false;
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target.closest("[data-psopen],[data-pscheck],[data-psref]") : null;
+    if (!t || !$("plansBody") || !$("plansBody").contains(t)) return;
+    var open = t.getAttribute("data-psopen"), chk = t.getAttribute("data-pscheck"), rf = t.getAttribute("data-psref");
+    var p = (open || chk || rf).split("|"), id = p[0], period = p[1];
+    if (open) {
+      try { localStorage.setItem("nestyPsPending", JSON.stringify({ plan: id, period: period, at: Date.now() })); } catch (e) {}
+      window.open(me && me.psLink ? me.psLink : "https://paystack.shop/pay/8nz9vayjel", "_blank");
+      psSt(id, "Waiting for your payment. Pay on the Paystack page, then come back to this screen.", "");
+      clearInterval(psPoll);
+      var t0 = Date.now();
+      psPoll = setInterval(function () { if (Date.now() - t0 > 600000) { clearInterval(psPoll); return; } psClaim(id, period, "", true); }, 6000);
+    } else if (chk) {
+      psSt(id, "Checking your payment...", ""); psClaim(id, period, "", false);
+    } else {
+      var v = ($("psr_" + id).value || "").trim();
+      if (!v) { psSt(id, "Type the payment reference from Paystack first.", "bad"); return; }
+      psSt(id, "Checking the reference...", ""); psClaim(id, period, v, false);
+    }
+  });
+  var _rp = null;
+  setTimeout(function () {
+    try {
+      var pp = JSON.parse(localStorage.getItem("nestyPsPending") || "null");
+      if (pp && Date.now() - pp.at < 3600000 && window.me !== null) { var tries = 0; var ti = setInterval(function () { if (++tries > 6 || !(me && me.paystack)) { clearInterval(ti); return; } psClaim(pp.plan, pp.period, "", true).then(function (ok) { if (ok) clearInterval(ti); }); }, 5000); }
+    } catch (e) {}
+  }, 4000);
 
   function showPay(id, period, keep) {
     var box = $("pay_" + id); if (!box) return;
@@ -140,6 +195,8 @@
       Array.prototype.forEach.call(document.querySelectorAll(".pz .pay.on"), function (x) { if (x !== box) x.classList.remove("on"); });
       box.classList.add("on");
       box.innerHTML = '<b>' + PLAN_DATA[id].n + ' · ' + (period === "yearly" ? "yearly" : "monthly") + ' · ' + money(price) + '</b><div class="st">1. Send <b>' + money(price) + '</b> by M-Pesa to <b>0701244268</b>.<br>2. Tap the button below to email us your M-Pesa message.<br>3. You will get an activation code. Type it at the bottom of this screen and your plan starts.</div><button class="go" onclick="sendProof()">Email my payment proof</button>';
+      if (me && me.code === false) box.innerHTML = '<b>' + PLAN_DATA[id].n + ' · ' + (period === "yearly" ? "yearly" : "monthly") + ' · ' + money(price) + '</b>' + (me.paystack ? '' : '<div class="st bad">Payments are paused for now. Please try again later.</div>');
+      if (me && me.paystack) box.insertAdjacentHTML("beforeend", psBlock(id, period, price));
       return;
     }
     if (!keep) payFor = { plan: id, period: period };
@@ -148,6 +205,7 @@
     Array.prototype.forEach.call(document.querySelectorAll(".pz .pay.on"), function (x) { if (x !== box) x.classList.remove("on"); });
     box.classList.add("on");
     box.innerHTML = '<b>' + PLAN_DATA[id].n + ' · ' + (period === "yearly" ? "yearly" : "monthly") + ' · ' + money(price) + '</b><input id="pm_' + id + '" type="tel" inputmode="numeric" placeholder="Safaricom number, e.g. 0712345678" value="' + E(old ? old.value : ph) + '" autocomplete="tel"><button class="go" id="pgo_' + id + '">Send M-Pesa request</button>' + stHtml;
+    if (me && me.paystack) box.insertAdjacentHTML("beforeend", psBlock(id, period, price));
     $("pgo_" + id).onclick = function () { startPay(id, period); };
     if (!keep) { var inp = $("pm_" + id); setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50); }
   }

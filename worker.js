@@ -242,6 +242,34 @@ export class Limiter extends DurableObject {
     return { ok: true, rec: r };
   }
 
+  /* ----- Paystack payments (webhook records, claimed once) ----- */
+  async psPut(ref, rec) {
+    if (await this.ctx.storage.get("ps:" + ref)) return false;
+    await this.ctx.storage.put("ps:" + ref, rec);
+    const k = "pse:" + String(rec.email || "");
+    const list = (await this.ctx.storage.get(k)) || [];
+    list.unshift(ref);
+    await this.ctx.storage.put(k, list.slice(0, 30));
+    return true;
+  }
+  async psGet(ref) { return (await this.ctx.storage.get("ps:" + ref)) || null; }
+  async psFind(email, price) {
+    const list = (await this.ctx.storage.get("pse:" + String(email || "").toLowerCase())) || [];
+    for (let i = 0; i < list.length; i++) {
+      const r = await this.ctx.storage.get("ps:" + list[i]);
+      if (r && !r.claimedBy && r.currency === "KES" && r.amount >= price) return r;
+    }
+    return null;
+  }
+  async psClaim(ref, uid) {
+    const r = await this.ctx.storage.get("ps:" + ref);
+    if (!r) return { ok: false };
+    if (r.claimedBy) return { ok: false, by: r.claimedBy };
+    r.claimedBy = uid; r.claimedAt = Date.now();
+    await this.ctx.storage.put("ps:" + ref, r);
+    return { ok: true };
+  }
+
   /* ----- small key-value store, counters and unique sets (stats, announcement, invites, backups, shares) ----- */
   async kvGet(k) { const v = await this.ctx.storage.get("k:" + k); return v === undefined ? null : v; }
   async kvSet(k, v) { await this.ctx.storage.put("k:" + k, v); return true; }
@@ -364,7 +392,7 @@ async function verify(token, origin) {
     if (!u || !u.$id) return null;
     // The password flag comes from Appwrite itself (passwordUpdate), not from profile data the user can edit.
     const pwSet = typeof u.passwordUpdate === "string" ? u.passwordUpdate !== "" : !!(u.prefs && u.prefs.pwSet === true);
-    const user = { $id: u.$id, verified: u.emailVerification === true, pwSet: pwSet, created: Date.parse(u.$createdAt) || 0 };
+    const user = { $id: u.$id, email: String(u.email || "").toLowerCase(), verified: u.emailVerification === true, pwSet: pwSet, created: Date.parse(u.$createdAt) || 0 };
     if (tokenCache.size > 500) tokenCache.clear();
     tokenCache.set(token, { user: user, exp: Date.now() + (user.verified && user.pwSet ? 5 * 60 * 1000 : 15 * 1000) });
     return user;
@@ -618,6 +646,10 @@ async function handleMe(request, env) {
     expiredPlan: plan.expiredPlan || "",
     expiredAt: plan.expiredAt || 0,
     mpesa: mpReady(env) && (await mpOn(env)),
+    paystack: psReady(env) && (await psOn(env)),
+    psLink: String(env.PAYSTACK_LINK || PAYSTACK_LINK),
+    code: await codeOn(env),
+    email: auth.user.email || "",
     active: (plan.active || []).map(function (a) { return { plan: a.plan, expiresAt: a.expiresAt }; }),
     usage: {
       msg: { used: u[0].count, limit: lim.msg, resetAt: u[0].resetAt },
@@ -789,6 +821,15 @@ async function handleAdmin(request, env, action) {
     try { b4 = await request.json(); } catch (e) { return json({ error: "Bad request." }, 400); }
     await stub(env, "stats").kvSet("mpesaOn", b4.on === true);
     return json({ ok: true, on: b4.on === true, ready: mpReady(env) });
+  }
+  if (action === "paystack_get") {
+    return json({ on: await psOn(env), ready: psReady(env), code: await codeOn(env), link: String(env.PAYSTACK_LINK || PAYSTACK_LINK) });
+  }
+  if (action === "paystack_set" || action === "code_set") {
+    let b5;
+    try { b5 = await request.json(); } catch (e) { return json({ error: "Bad request." }, 400); }
+    await stub(env, "stats").kvSet(action === "code_set" ? "codeOn" : "paystackOn", b5.on === true);
+    return json({ ok: true, on: b5.on === true, ready: psReady(env) });
   }
   if (action === "payments") {
     return json({ payments: await stub(env, "mpesa").mpList(60) });
@@ -1222,6 +1263,83 @@ async function handleMpesaPay(request, env) {
   }
 }
 
+/* ---------- Paystack payment page (card, M-Pesa, Airtel Money). Secret: PAYSTACK_SECRET_KEY. Optional: PAYSTACK_LINK.
+   Paystack calls /api/paystack/webhook after a payment; the user then claims it by email, or with the payment reference. ---------- */
+const PAYSTACK_LINK = "https://paystack.shop/pay/8nz9vayjel";
+function psReady(env) { return !!env.PAYSTACK_SECRET_KEY; }
+async function psOn(env) { try { return (await stub(env, "stats").kvGet("paystackOn")) !== false; } catch (e) { return true; } }
+async function codeOn(env) { try { return (await stub(env, "stats").kvGet("codeOn")) !== false; } catch (e) { return true; } }
+async function psSigOk(env, raw, sig) {
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.PAYSTACK_SECRET_KEY), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));
+    let hex = "";
+    for (let i = 0; i < mac.length; i++) hex += mac[i].toString(16).padStart(2, "0");
+    return safeEq(hex, String(sig || "").toLowerCase());
+  } catch (e) { return false; }
+}
+function psRecord(d) {
+  return { ref: String(d.reference || ""), email: String((d.customer && d.customer.email) || "").toLowerCase(), amount: (Number(d.amount) || 0) / 100, currency: String(d.currency || ""), at: Date.now(), claimedBy: "" };
+}
+async function handlePaystackWebhook(request, env) {
+  if (!psReady(env) || !env.LIMITER) return new Response("off", { status: 200 });
+  const raw = await request.text();
+  if (!(await psSigOk(env, raw, request.headers.get("x-paystack-signature")))) return new Response("bad signature", { status: 401 });
+  try {
+    const ev = JSON.parse(raw);
+    if (ev && ev.event === "charge.success" && ev.data && ev.data.status === "success" && ev.data.reference) {
+      await stub(env, "paystack").psPut(String(ev.data.reference), psRecord(ev.data));
+    }
+  } catch (e) {}
+  return new Response("ok", { status: 200 });
+}
+async function psVerifyRef(env, ref) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, 10000);
+    const res = await fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(ref), { headers: { Authorization: "Bearer " + env.PAYSTACK_SECRET_KEY }, signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const d = await res.json();
+    if (!d || !d.status || !d.data || d.data.status !== "success") return null;
+    return psRecord(d.data);
+  } catch (e) { return null; }
+}
+async function handlePaystackClaim(request, env) {
+  const auth = await needUser(request);
+  if (auth.res) return auth.res;
+  const user = auth.user;
+  let b;
+  try { b = await request.json(); } catch (e) { return json({ ok: false, error: "Bad request." }, 400); }
+  const plan = String(b.plan || ""), period = b.period === "yearly" ? "yearly" : "monthly";
+  const price = PRICES[plan] && PRICES[plan][period];
+  if (!price || !PLANS[plan]) return json({ ok: false, error: "Unknown plan." }, 400);
+  if (!psReady(env) || !env.LIMITER || !(await psOn(env))) return json({ ok: false, error: "Online payment is switched off right now." });
+  const ps = stub(env, "paystack");
+  const ref = String(b.ref || "").trim();
+  let rec = null;
+  if (ref) {
+    if (!/^[\w.=\-]{4,80}$/.test(ref)) return json({ ok: false, error: "That payment reference does not look right." });
+    const g = await stub(env, "psr|" + user.$id).hit(10, 3600000);
+    if (!g.ok) return json({ ok: false, error: "Too many tries. Please wait a while and try again." });
+    rec = await ps.psGet(ref);
+    if (!rec) {
+      const v = await psVerifyRef(env, ref);
+      if (v) { await ps.psPut(ref, v); rec = await ps.psGet(ref); }
+    }
+    if (!rec) return json({ ok: false, error: "I could not find a successful payment with that reference." });
+  } else if (user.email) {
+    rec = await ps.psFind(user.email, price);
+  }
+  if (!rec) return json({ ok: false, pending: true });
+  if (rec.currency !== "KES" || rec.amount < price) return json({ ok: false, error: "This payment (" + rec.currency + " " + rec.amount + ") is less than the price of this plan (KSh " + price + ")." });
+  const c = await ps.psClaim(rec.ref, user.$id);
+  if (!c.ok) return json({ ok: false, error: c.by === user.$id ? "This payment was already used for your account." : "This payment was already used." });
+  await stub(env, "plan|" + user.$id).activate(plan, period);
+  track(env, null, ["d:{d}:act:" + plan, "d:{d}:paystack"]);
+  return json({ ok: true, plan: plan, period: period });
+}
+
 /* Gives the plan once, whichever of the callback or the status check sees the payment first. */
 async function mpComplete(env, id, ok, receipt, desc, paid) {
   const ms = stub(env, "mpesa");
@@ -1444,6 +1562,11 @@ export default {
         return res;
       },
       "/api/redeem": function () { return handleRedeem(request, env); },
+      "/api/paystack/claim": function () { return handlePaystackClaim(request, env); },
+      "/api/paystack/webhook": function () { return handlePaystackWebhook(request, env); },
+      "/api/admin/paystack-get": function () { return handleAdmin(request, env, "paystack_get"); },
+      "/api/admin/paystack-set": function () { return handleAdmin(request, env, "paystack_set"); },
+      "/api/admin/code-set": function () { return handleAdmin(request, env, "code_set"); },
       "/api/mpesa/pay": function () { return handleMpesaPay(request, env); },
       "/api/mpesa/status": function () { return handleMpesaStatus(request, env); },
       "/api/mpesa/callback": function () { return handleMpesaCallback(request, env); },

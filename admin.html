@@ -86,6 +86,18 @@ td,th{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}
   <div id="provUse" class="muted" style="margin-top:8px"></div>
 </div>
 <div class="card">
+  <b>Online payment (Paystack link)</b>
+  <div class="muted">People pay on your Paystack page with M-Pesa, Airtel Money or a card, and their plan starts by itself. Needs the secret PAYSTACK_SECRET_KEY in Cloudflare and the webhook set in Paystack.</div>
+  <div id="psState" style="margin:8px 0"><b>Checking...</b></div>
+  <button onclick="psSet(true)">Turn ON</button> <button class="alt" onclick="psSet(false)">Turn OFF</button>
+</div>
+<div class="card">
+  <b>Activation code method</b>
+  <div class="muted">The old way: people pay by M-Pesa to your number, email proof, and get an activation code. Turn it OFF to hide those steps (people can still type a code they already have).</div>
+  <div id="cdState" style="margin:8px 0"><b>Checking...</b></div>
+  <button onclick="cdSet(true)">Turn ON</button> <button class="alt" onclick="cdSet(false)">Turn OFF</button>
+</div>
+<div class="card">
   <b>M-Pesa STK push</b>
   <div class="muted">Switch on only when your M-Pesa keys are real and live. When it is off, users see: "STK push is disabled right now, please use the codes or contact us through our email."</div>
   <div id="mpState" style="margin:8px 0"><b>Checking...</b></div>
@@ -163,6 +175,7 @@ function lastDays(n){ var o = []; for(var i = n - 1; i >= 0; i--) o.push(new Dat
 var statsData = null;
 async function loadStats(){
   mpGet();
+  psGet();
   var d = await call("/api/admin/stats", {});
   if(!d) return;
   statsData = d.counters || {};
@@ -263,6 +276,20 @@ function showNow(C, days){
   $("provNow").innerHTML = list.length ? '<b>Which AI is answering users</b><table><tr><th>API</th><th>Real model</th><th>Today</th><th>14 days</th></tr>' + list.map(function(n, i){
     return '<tr><td>' + esc(provOf(n)) + '</td><td>' + esc(n) + (i === 0 && rows[n].t ? ' <span class="ok">&#9679; main today</span>' : '') + '</td><td>' + rows[n].t + '</td><td>' + rows[n].all + '</td></tr>';
   }).join("") + '</table>' : '<div class="muted">No answers counted yet. Numbers appear after users chat.</div>';
+}
+async function psGet(){
+  var d = await call("/api/admin/paystack-get", {});
+  if(!d) return;
+  $("psState").innerHTML = (d.on ? '<span class="ok">ON</span>' : '<span class="bad">OFF</span>') + ' &middot; secret key in Cloudflare: ' + (d.ready ? 'found' : '<span class="bad">missing</span>') + ' &middot; link: ' + esc(d.link);
+  $("cdState").innerHTML = d.code ? '<span class="ok">ON</span>' : '<span class="bad">OFF</span>';
+}
+async function psSet(on){
+  var d = await call("/api/admin/paystack-set", {on: on});
+  if(d){ if(on && !d.ready) alert("Paystack is ON but PAYSTACK_SECRET_KEY is missing in Cloudflare, so plans will not start by themselves."); psGet(); }
+}
+async function cdSet(on){
+  var d = await call("/api/admin/code-set", {on: on});
+  if(d) psGet();
 }
 async function mpGet(){
   var d = await call("/api/admin/mpesa-get", {});
