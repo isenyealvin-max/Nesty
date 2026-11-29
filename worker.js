@@ -1279,7 +1279,9 @@ async function psSigOk(env, raw, sig) {
   } catch (e) { return false; }
 }
 function psRecord(d) {
-  return { ref: String(d.reference || ""), email: String((d.customer && d.customer.email) || "").toLowerCase(), amount: (Number(d.amount) || 0) / 100, currency: String(d.currency || ""), at: Date.now(), claimedBy: "" };
+  const m = (d.metadata && typeof d.metadata === "object") ? d.metadata : {};
+  return { ref: String(d.reference || ""), email: String((d.customer && d.customer.email) || "").toLowerCase(), amount: (Number(d.amount) || 0) / 100, currency: String(d.currency || ""), at: Date.now(), claimedBy: "",
+    uid: String(m.uid || "").slice(0, 40), plan: PRICES[m.plan] ? String(m.plan) : "", period: m.period === "yearly" ? "yearly" : "monthly" };
 }
 async function handlePaystackWebhook(request, env) {
   if (!psReady(env) || !env.LIMITER) return new Response("off", { status: 200 });
@@ -1288,10 +1290,78 @@ async function handlePaystackWebhook(request, env) {
   try {
     const ev = JSON.parse(raw);
     if (ev && ev.event === "charge.success" && ev.data && ev.data.status === "success" && ev.data.reference) {
-      await stub(env, "paystack").psPut(String(ev.data.reference), psRecord(ev.data));
+      const ps = stub(env, "paystack");
+      await ps.psPut(String(ev.data.reference), psRecord(ev.data));
+      const rec = await ps.psGet(String(ev.data.reference));
+      if (rec && !rec.claimedBy) await psProcess(env, rec);
     }
   } catch (e) {}
   return new Response("ok", { status: 200 });
+}
+/* A payment made through a checkout Nesty created already knows its user and plan: it starts the plan at once, exactly one time. */
+async function psProcess(env, rec) {
+  if (!rec || !rec.uid || !PRICES[rec.plan]) return { ok: false };
+  const price = PRICES[rec.plan][rec.period === "yearly" ? "yearly" : "monthly"];
+  if (rec.currency !== "KES" || rec.amount < price) return { ok: false, error: "amount" };
+  const c = await stub(env, "paystack").psClaim(rec.ref, rec.uid);
+  if (!c.ok) return { ok: c.by === rec.uid, plan: rec.plan };
+  await stub(env, "plan|" + rec.uid).activate(rec.plan, rec.period);
+  track(env, null, ["d:{d}:act:" + rec.plan, "d:{d}:paystack"]);
+  return { ok: true, plan: rec.plan, period: rec.period };
+}
+async function handlePaystackInit(request, env) {
+  const auth = await needUser(request);
+  if (auth.res) return auth.res;
+  const user = auth.user;
+  let b;
+  try { b = await request.json(); } catch (e) { return json({ ok: false, error: "Bad request." }, 400); }
+  const plan = String(b.plan || ""), period = b.period === "yearly" ? "yearly" : "monthly";
+  const price = PRICES[plan] && PRICES[plan][period];
+  if (!price || !PLANS[plan]) return json({ ok: false, error: "Unknown plan." }, 400);
+  if (!psReady(env) || !env.LIMITER || !(await psOn(env))) return json({ ok: false, error: "Online payment is switched off right now." });
+  if (!user.email) return json({ ok: false, error: "Your account needs an email to pay online." });
+  const g = await stub(env, "psi|" + user.$id).hit(20, 3600000);
+  if (!g.ok) return json({ ok: false, error: "Too many tries. Please wait a while and try again." });
+  const ref = "nesty-" + user.$id.slice(0, 10) + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, 12000);
+    const res = await fetch("https://api.paystack.co/transaction/initialize", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.PAYSTACK_SECRET_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: user.email, amount: price * 100, currency: "KES", reference: ref, callback_url: new URL(request.url).origin + "/", metadata: { uid: user.$id, plan: plan, period: period } }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const d = await res.json();
+    if (!res.ok || !d || !d.status || !d.data || !d.data.authorization_url) return json({ ok: false, error: "Could not open the payment page" + (d && d.message ? " (" + String(d.message).slice(0, 120) + ")" : "") + ". Please try again." });
+    return json({ ok: true, url: d.data.authorization_url, ref: ref, price: price });
+  } catch (e) {
+    return json({ ok: false, error: "Could not reach the payment service. Please try again." });
+  }
+}
+async function handlePaystackStatus(request, env) {
+  const auth = await needUser(request);
+  if (auth.res) return auth.res;
+  const user = auth.user;
+  let b;
+  try { b = await request.json(); } catch (e) { return json({ status: "pending" }); }
+  const ref = String(b.ref || "").trim();
+  if (!/^[\w.=\-]{4,80}$/.test(ref) || !psReady(env) || !env.LIMITER) return json({ status: "pending" });
+  const g = await stub(env, "pss|" + user.$id).hit(400, 3600000);
+  if (!g.ok) return json({ status: "pending" });
+  const ps = stub(env, "paystack");
+  let rec = await ps.psGet(ref);
+  if (!rec) {
+    const v = await psVerifyRef(env, ref);
+    if (v) { await ps.psPut(ref, v); rec = await ps.psGet(ref); }
+  }
+  if (!rec) return json({ status: "pending" });
+  if (rec.uid && rec.uid !== user.$id) return json({ status: "other" });
+  if (rec.claimedBy) return json(rec.claimedBy === user.$id ? { status: "paid", plan: rec.plan } : { status: "other" });
+  const r = await psProcess(env, rec);
+  if (r.ok) return json({ status: "paid", plan: r.plan });
+  return json({ status: "failed", error: r.error === "amount" ? "The amount paid is less than the plan price. Please email us." : "" });
 }
 async function psVerifyRef(env, ref) {
   try {
@@ -1562,6 +1632,8 @@ export default {
         return res;
       },
       "/api/redeem": function () { return handleRedeem(request, env); },
+      "/api/paystack/init": function () { return handlePaystackInit(request, env); },
+      "/api/paystack/status": function () { return handlePaystackStatus(request, env); },
       "/api/paystack/claim": function () { return handlePaystackClaim(request, env); },
       "/api/paystack/webhook": function () { return handlePaystackWebhook(request, env); },
       "/api/admin/paystack-get": function () { return handleAdmin(request, env, "paystack_get"); },
