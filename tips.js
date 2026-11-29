@@ -54,7 +54,7 @@
     { id: "share", used: "share", cta: "How to share", txt: "⤴ Love an answer? Tap Share under it to send it as a link, a picture or text.", go: PROMPT("Tell me one interesting fact about Kenya") },
     { id: "report", used: "report", cta: "Got it", txt: "⚠ Found a wrong answer? Tap the warning sign under it so we can fix Nesty.", go: function () {} },
     { id: "model", used: "model", multi: true, cta: "Change model", txt: "⇄ You can switch models! Tap the model name at the top to choose the one that fits your task.", go: function () { openModelMenu(); } },
-    { id: "plans", used: "plans", plan: ["free"], cta: "See plans", txt: "⭐ Want more messages, pictures and models? Open Plans. You can even pay by M-Pesa right in the app.", go: function () { openPlans(); } },
+    { id: "plans", used: "plans", plan: ["free"], cta: "See plans", txt: "⭐ Want more messages, pictures and models? Open Plans. You can pay online with M-Pesa, Airtel Money or a card.", go: function () { openPlans(); } },
     { id: "diamond", used: "diamond", plan: ["free", "go", "premium", "pro", "learnover"], cta: "See Diamond", txt: "💎 Hard maths or a tough coding problem? Diamond unlocks Manuva for just KSh 30 a month.", go: function () { markUsed("diamond"); openPlans("diamond"); } },
     { id: "deep", used: "deep", only: ["premium", "ultra"], cta: "Try Deep search", txt: "🔎 Big research question? Switch on Deep search and Nesty reads many sources for one cited report.", go: PROMPT("Do deep research on: ") },
     { id: "sc", used: "sc", only: ["learnover", "ultra"], cta: "Open Study Center", txt: "🎓 Studying, {name}? Open Study Center: exams that mark themselves, notes, flashcards and a timetable.", go: function () { goStudy(); } },

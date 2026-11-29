@@ -101,7 +101,7 @@
     if (!body) return;
     var cp = curPlan();
     $("curPlan").textContent = curPlanText();
-    var on = !!(me && me.mpesa); var h = '<div class="pzTop"><b>💳 ' + (on ? 'Pay with M-Pesa' : 'How to get a plan') + '</b><br>' + (on ? 'Pick a plan, tap Monthly or Yearly, type your Safaricom number, and enter your M-Pesa PIN on your phone. Your plan starts by itself in a few seconds.' : 'Pick a plan, pay by M-Pesa, and email us the proof to get your activation code.') + ' <b>Plans add together</b>, so you can have Diamond and Go at the same time.</div>';
+    var h = '<div class="pzTop"><b>💳 How to get a plan</b><br>Pick a plan, tap Monthly or Yearly, then ' + ((me && me.paystack) ? 'tap <b>Pay online</b> and pay with M-Pesa, Airtel Money or a card' : (me && me.mpesa) ? 'type your Safaricom number and enter your M-Pesa PIN on your phone' : 'follow the steps') + '. Your plan starts by itself in a few seconds. <b>Plans add together</b>, so you can have Diamond and Go at the same time.</div>';
     if (me && me.usage) {
       h += '<div class="pcard"><h3>' + L("use_title") + '</h3><ul>';
       [["msg", "k_msg"], ["file", "k_file"], ["img", "k_img"]].forEach(function (k) {
@@ -129,7 +129,7 @@
     h += '<div class="muted2">' + L("pl_win") + '</div>';
     body.innerHTML = h;
     if (me && !me.mpesa && me.code === false && me.paystack) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li><li>Tap Pay online and pay on the Paystack page with M-Pesa, Airtel Money or a card. Use the same email as your Nesty account.</li><li>Come back here. Your plan starts by itself.</li>';
-    else if (!(me && me.mpesa)) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan and follow the steps.</li><li>Pay by M-Pesa to 0701244268.</li><li>Email your payment proof with the button.</li><li>Type the activation code you receive below.</li>'; else $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li><li>Type your Safaricom number and tap Send M-Pesa request.</li><li>Enter your M-Pesa PIN when your phone asks.</li><li>Your plan starts automatically. Having a code from the owner (school or family plan)? Type it below.</li>';
+    else if (!(me && me.mpesa)) $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan and follow the steps.</li><li>Pay by M-Pesa to 0701244268.</li><li>Email your payment proof with the button.</li><li>Type the activation code you receive below.</li>'; else $("howList").innerHTML = '<li>Tap Monthly or Yearly on a plan.</li>' + ((me && me.paystack) ? '<li>Tap Pay online and pay on the payment page with M-Pesa, Airtel Money or a card. Use the same email as your Nesty account.</li>' : '') + '<li>Or type your Safaricom number and tap Send M-Pesa request.</li><li>Enter your M-Pesa PIN when your phone asks.</li><li>Your plan starts automatically. Having a code from the owner (school or family plan)? Type it below.</li>';
     if (payFor && $("pay_" + payFor.plan)) showPay(payFor.plan, payFor.period, true);
   };
 

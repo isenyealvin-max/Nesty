@@ -24,7 +24,7 @@
     "#hc .chip{display:inline-block;background:#fff;border:2px solid #38b6f2;border-radius:20px;padding:6px 11px;margin:5px 6px 0 0;font-size:13px;color:#0b5f8f;font-family:inherit;font-weight:700}";
 
   var FAQ = [
-    ["How do I pay for a plan?", "Open Plans, choose a plan and tap Monthly or Yearly, then tap Pay with M-Pesa. Type your Safaricom number and tap Send M-Pesa request. Enter your M-Pesa PIN when your phone asks. Your plan starts by itself in a few seconds. If money was taken but the plan did not start, tap Email us and send the M-Pesa message."],
+    ["How do I pay for a plan?", "Open Plans, choose a plan and tap Monthly or Yearly. Tap Pay online and pay the exact price on the payment page with M-Pesa, Airtel Money or a card, using the same email as your Nesty account. Come back to Nesty and your plan starts by itself in a few seconds. You can also type your Safaricom number and tap Send M-Pesa request, or use an activation code. If money was taken but the plan did not start, tap Email us and send the payment message or reference."],
     ["What are the plans and prices?", "Free is KSh 0. Diamond is KSh 30 a month or KSh 360 a year and unlocks the Manuva model. Premium is KSh 50 or KSh 600 a year. Go is KSh 70 or KSh 840 a year. Pro is KSh 120 or KSh 1,440 a year. Smart is KSh 150 or KSh 1,800 a year. Ultra is KSh 599 or KSh 7,188 a year. Open Plans to compare them."],
     ["Can I have more than one plan?", "Yes. Plans add together. For example you can have Diamond and Go at the same time, and you get the models from both. Each plan keeps its own end date."],
     ["What is Diamond and Manuva?", "Diamond is a cheap add-on plan that unlocks Manuva, the model for tough challenges like hard maths, logic, science and coding. You get up to 20 Manuva messages per hour."],
@@ -151,7 +151,7 @@
       ["Chat list (☰)", "Press and hold a chat to rename, pin, put in a folder or delete.", null]]],
     ["7. Inside ☰ Menu", [
       ["Search", "Find any old chat.", "#q"],
-      ["Plans", "Upgrade, pay by M-Pesa or by code, see when your plan ends.", null],
+      ["Plans", "Upgrade, pay online with M-Pesa, Airtel Money or a card, and see when your plan ends.", null],
       ["Settings", "Name, birthday, gender, language, voice, dark theme, notifications, parent controls, your data, version history and this guide.", null],
       ["Log out", "Leaves your account on this phone.", null]]],
     ["8. ✨ More hub", [
@@ -176,7 +176,7 @@
       ["Research Center", "Topic overview with sources, proposal, research questions, literature review, questionnaire, methodology, summary, abstract, data analysis plan, source checker, citation maker and notebook.", null]]],
     ["12. Plans and limits", [
       ["Free to Max", "Go, Premium, Pro, Smart, Ultra, Gold, Creator, Platinum, Max and the Diamond add-on. Gold, Creator, Platinum and Max give your limits back every 40, 35, 25 and 15 minutes.", null],
-      ["Paying", "Pay with M-Pesa on your phone when it is switched on, or send to the Nesty number and tap Send proof. You can also enter a code.", null],
+      ["Paying", "Open Plans, tap Monthly or Yearly, then Pay online (M-Pesa, Airtel Money or card, with the same email as your Nesty account). Your plan starts by itself. You can also use the M-Pesa request on your phone, or an activation code when shown.", null],
       ["Plan ending", "In the last 3 days Nesty reminds you every time you open the app and sends a notification.", null]]],
     ["13. Notifications and help", [
       ["Allow notifications", "Tap Allow when asked. If you missed it, open your browser's site settings and allow Notifications. Then Nesty can tell you about answers, birthdays, offers and your plan.", null],
