@@ -318,15 +318,15 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 #welcome h2{font-size:27px;font-weight:700;margin:0 0 6px}
 #welcome .wsub{font-size:15px;max-width:330px;margin:0 auto}
 #welcome .sugs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:420px;margin:22px auto 0}
-#welcome .sugs button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;border-radius:16px;padding:12px 14px;font-size:13.5px;line-height:1.35;font-weight:500;background:var(--card);border:1px solid var(--border);box-shadow:0 2px 8px rgba(0,0,0,.06)}
-#welcome .sugs .si{width:30px;height:30px;border-radius:50%;background:#ffe9a8;display:flex;align-items:center;justify-content:center;font-size:16px}
+#welcome .sugs button{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;border-radius:18px;padding:14px 15px;font-size:14px;line-height:1.35;font-weight:700;color:var(--text);border:2.5px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(135deg,#ffe27a,#f2a900 55%,#ffd84d) border-box;box-shadow:0 0 0 3px rgba(242,169,0,.16),0 8px 20px rgba(242,169,0,.28);transition:transform .15s,box-shadow .15s}
+#welcome .sugs button:active{transform:scale(.96);box-shadow:0 0 0 4px rgba(242,169,0,.3),0 4px 12px rgba(242,169,0,.35)}
+#welcome .sugs .si{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#ffe27a,#f2a900);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 6px rgba(242,169,0,.5)}
 #welcome .wtag{margin-top:20px;font-size:12px;color:var(--muted);letter-spacing:.4px}
 /* answer action row + More menu */
-.actions{position:relative;display:flex;flex-wrap:wrap;align-items:center}
-.actions .cpbtn{background:none;border:0;font-size:17px;font-weight:400;margin:2px 2px 0 0;padding:6px 9px}
+.actions{position:relative}
 .moreMenu{display:none;position:absolute;left:0;top:100%;z-index:30;min-width:200px;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:6px}
 .moreMenu.on{display:flex}
-.moreMenu .cpbtn{font-size:14px;text-align:left;margin:0;padding:10px 12px;border-radius:8px;width:100%}
+.moreMenu .cpbtn{font-size:14px;text-align:left;margin:0;padding:10px 12px;border-radius:8px;width:100%;background:none;border:0}
 /* chat bar: one rounded pill, plus on the left, golden voice/send button */
 #inputWrap #bar{align-items:center;gap:2px;background:var(--card);border:1px solid var(--border);border-radius:30px;padding:6px 7px 6px 8px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 #inputWrap #bar .ibtn{background:transparent;border:0;width:40px;height:40px;color:var(--text)}
@@ -740,8 +740,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V37";
+var VERSION = "V38";
 var VERSIONS = [
+  ["V38", "Bolder gold welcome cards, the grey Share, Sources and other answer buttons are back, and tables always show as real tables."],
   ["V37", "Ask Nesty about upcoming football games and match stats, and league tables now show each club badge."],
   ["V36", "A new welcome screen when you start a chat, and a tidier answer bar: Copy, like, dislike and read aloud stay in view, and everything else is under the More button."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
@@ -2145,6 +2146,10 @@ function buildBot(m, isLast){
         code = code.slice(nl + 1);
       }
       code = code.replace(/\n+$/,"");
+      if((lang === "" || lang === "md" || lang === "markdown" || lang === "text" || lang === "txt" || lang === "table") && /^\s*\|.*\|\s*\n\s*\|?\s*:?-{2,}/.test(code)){
+        var tbx = document.createElement("div"); tbx.className = "txt"; tbx.innerHTML = mdToHtml(code); d.appendChild(tbx);
+        continue;
+      }
       var wrap = document.createElement("div");
       wrap.className = "code";
       var bar = document.createElement("div");
@@ -2226,12 +2231,29 @@ function buildBot(m, isLast){
   var more = document.createElement("div");
   more.className = "moreMenu";
   function mk(label, title){ var x = document.createElement("button"); x.className = "cpbtn"; x.textContent = label; if(title) x.title = title; return x; }
-  var cp = mk("\ud83d\udccb", "Copy");
+  var cp = mk(L("copy"));
   cp.onclick = function(){ copyText(m.content, cp); };
   act.appendChild(cp);
-  [["up", "\ud83d\udc4d"], ["down", "\ud83d\udc4e"]].forEach(function(pair){
-    var kind = pair[0];
-    var fb = mk(pair[1], kind === "up" ? "Good answer" : "Bad answer");
+  var srcs = (m.sources || []).filter(function(so){ return so && /^https?:\/\//.test(so.uri || ""); });
+  if(srcs.length){
+    var sb = mk("\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")");
+    sb.onclick = function(){ openSources(srcs); };
+    act.appendChild(sb);
+  }
+  if(window.shareMsg){
+    var shb = mk("\u2934 Share");
+    shb.onclick = function(){ shareMsg(m); };
+    act.appendChild(shb);
+  }
+  var rd = mk("\ud83d\udd0a", "Read aloud");
+  rd.onclick = function(){
+    if(!window.speechSynthesis){ toast("Voice not supported"); return; }
+    if(speakingNow){ speakingNow = false; speechSynthesis.cancel(); return; }
+    speak(m.content);
+  };
+  act.appendChild(rd);
+  ["up", "down"].forEach(function(kind){
+    var fb = mk(kind === "up" ? "\ud83d\udc4d" : "\ud83d\udc4e", kind === "up" ? "Good answer" : "Bad answer");
     if(m.fb === kind){ fb.style.background = "var(--btn)"; fb.style.color = "var(--btnText)"; }
     fb.onclick = function(){
       if(m.fb === kind){ m.fb = ""; saveChat(); renderAll(); return; }
@@ -2242,27 +2264,9 @@ function buildBot(m, isLast){
     };
     act.appendChild(fb);
   });
-  var rd = mk("\ud83d\udd0a", "Read aloud");
-  rd.onclick = function(){
-    if(!window.speechSynthesis){ toast("Voice not supported"); return; }
-    if(speakingNow){ speakingNow = false; speechSynthesis.cancel(); return; }
-    speak(m.content);
-  };
-  act.appendChild(rd);
-  var srcs = (m.sources || []).filter(function(so){ return so && /^https?:\/\//.test(so.uri || ""); });
-  if(srcs.length){
-    var sb = mk("\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")");
-    sb.onclick = function(){ openSources(srcs); };
-    act.appendChild(sb);
-  }
   var wa = mk("WhatsApp");
   wa.onclick = function(){ window.open("https://wa.me/?text=" + encodeURIComponent(String(m.content || "").slice(0, 1500)), "_blank"); };
   more.appendChild(wa);
-  if(window.shareMsg){
-    var shb = mk("\u2934 Share");
-    shb.onclick = function(){ shareMsg(m); };
-    more.appendChild(shb);
-  }
   if(window.reportWrong){
     var rpb = mk("\u26a0 Report a wrong answer", "Report a wrong answer");
     rpb.onclick = function(){ reportWrong(m); };
