@@ -632,6 +632,8 @@ SEARCH AND IDENTITY
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
+  const homeCountry = String(body.country || "").replace(/[^\p{L}\s'\-]/gu, "").trim().slice(0, 60);
+  if (homeCountry) system += " The user lives in " + homeCountry + ". Quietly match their country: use its spelling, currency, school system, units and local examples when relevant. Do not mention the country in every reply, and never say you were told it.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
   system += " CURRENT MODEL (say it ONLY if the user asks which model or AI they are using): " + MODEL_NAMES[modelId] + ".";
