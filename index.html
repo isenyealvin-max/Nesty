@@ -309,6 +309,24 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 .lpNav{display:flex;gap:10px;width:100%;max-width:440px}
 .lpBack{flex:0 0 auto;background:rgba(255,255,255,.6);color:#3a2a00;border:2px solid #3a2a00;border-radius:16px;padding:14px 20px;font-size:16px;font-weight:800}
 .lpNext{flex:1;background:linear-gradient(180deg,#4a3500,#241800);color:#ffd84d;border:0;border-radius:16px;padding:15px 20px;font-size:18px;font-weight:800;box-shadow:0 8px 18px rgba(60,40,0,.35)}
+.tlogo{width:20px;height:20px;object-fit:contain;vertical-align:middle;margin:0 5px 2px 0}
+/* welcome screen */
+#welcome{margin-top:12vh;animation:wIn .45s ease both}
+@keyframes wIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#welcome .wlogo{width:92px;height:92px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#fff6d6 0%,#ffe9a8 55%,rgba(255,217,102,0) 72%);box-shadow:0 0 38px rgba(242,169,0,.35)}
+#welcome .wlogo img{width:68px;height:68px;border-radius:50%;margin:0}
+#welcome h2{font-size:27px;font-weight:700;margin:0 0 6px}
+#welcome .wsub{font-size:15px;max-width:330px;margin:0 auto}
+#welcome .sugs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:420px;margin:22px auto 0}
+#welcome .sugs button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;border-radius:16px;padding:12px 14px;font-size:13.5px;line-height:1.35;font-weight:500;background:var(--card);border:1px solid var(--border);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+#welcome .sugs .si{width:30px;height:30px;border-radius:50%;background:#ffe9a8;display:flex;align-items:center;justify-content:center;font-size:16px}
+#welcome .wtag{margin-top:20px;font-size:12px;color:var(--muted);letter-spacing:.4px}
+/* answer action row + More menu */
+.actions{position:relative;display:flex;flex-wrap:wrap;align-items:center}
+.actions .cpbtn{background:none;border:0;font-size:17px;font-weight:400;margin:2px 2px 0 0;padding:6px 9px}
+.moreMenu{display:none;position:absolute;left:0;top:100%;z-index:30;min-width:200px;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:6px}
+.moreMenu.on{display:flex}
+.moreMenu .cpbtn{font-size:14px;text-align:left;margin:0;padding:10px 12px;border-radius:8px;width:100%}
 /* chat bar: one rounded pill, plus on the left, golden voice/send button */
 #inputWrap #bar{align-items:center;gap:2px;background:var(--card);border:1px solid var(--border);border-radius:30px;padding:6px 7px 6px 8px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 #inputWrap #bar .ibtn{background:transparent;border:0;width:40px;height:40px;color:var(--text)}
@@ -722,8 +740,10 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V35";
+var VERSION = "V37";
 var VERSIONS = [
+  ["V37", "Ask Nesty about upcoming football games and match stats, and league tables now show each club badge."],
+  ["V36", "A new welcome screen when you start a chat, and a tidier answer bar: Copy, like, dislike and read aloud stay in view, and everything else is under the More button."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
   ["V34", "Pay for a plan online with M-Pesa, Airtel Money or a card. Your plan starts as soon as the payment is confirmed."],
   ["V33", "Ask Nesty to show you something and it finds real pictures from the web. Nesty now talks about the pictures it makes, shares helpful links, and the Install button is always there."],
@@ -2203,38 +2223,15 @@ function buildBot(m, isLast){
   }
   var act = document.createElement("div");
   act.className = "actions";
-  var cp = document.createElement("button");
-  cp.className = "cpbtn";
-  cp.textContent = L("copy");
+  var more = document.createElement("div");
+  more.className = "moreMenu";
+  function mk(label, title){ var x = document.createElement("button"); x.className = "cpbtn"; x.textContent = label; if(title) x.title = title; return x; }
+  var cp = mk("\ud83d\udccb", "Copy");
   cp.onclick = function(){ copyText(m.content, cp); };
   act.appendChild(cp);
-  var srcs = (m.sources || []).filter(function(so){ return so && /^https?:\/\//.test(so.uri || ""); });
-  if(srcs.length){
-    var sb = document.createElement("button");
-    sb.className = "cpbtn";
-    sb.textContent = "\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")";
-    sb.onclick = function(){ openSources(srcs); };
-    act.appendChild(sb);
-  }
-  var wa = document.createElement("button");
-  wa.className = "cpbtn";
-  wa.textContent = "WhatsApp";
-  wa.onclick = function(){ window.open("https://wa.me/?text=" + encodeURIComponent(String(m.content || "").slice(0, 1500)), "_blank"); };
-  act.appendChild(wa);
-  var rd = document.createElement("button");
-  rd.className = "cpbtn";
-  rd.textContent = "\ud83d\udd0a";
-  rd.title = "Read aloud";
-  rd.onclick = function(){
-    if(!window.speechSynthesis){ toast("Voice not supported"); return; }
-    if(speakingNow){ speakingNow = false; speechSynthesis.cancel(); return; }
-    speak(m.content);
-  };
-  act.appendChild(rd);
-  ["up", "down"].forEach(function(kind){
-    var fb = document.createElement("button");
-    fb.className = "cpbtn";
-    fb.textContent = kind === "up" ? "\ud83d\udc4d" : "\ud83d\udc4e";
+  [["up", "\ud83d\udc4d"], ["down", "\ud83d\udc4e"]].forEach(function(pair){
+    var kind = pair[0];
+    var fb = mk(pair[1], kind === "up" ? "Good answer" : "Bad answer");
     if(m.fb === kind){ fb.style.background = "var(--btn)"; fb.style.color = "var(--btnText)"; }
     fb.onclick = function(){
       if(m.fb === kind){ m.fb = ""; saveChat(); renderAll(); return; }
@@ -2245,28 +2242,47 @@ function buildBot(m, isLast){
     };
     act.appendChild(fb);
   });
+  var rd = mk("\ud83d\udd0a", "Read aloud");
+  rd.onclick = function(){
+    if(!window.speechSynthesis){ toast("Voice not supported"); return; }
+    if(speakingNow){ speakingNow = false; speechSynthesis.cancel(); return; }
+    speak(m.content);
+  };
+  act.appendChild(rd);
+  var srcs = (m.sources || []).filter(function(so){ return so && /^https?:\/\//.test(so.uri || ""); });
+  if(srcs.length){
+    var sb = mk("\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")");
+    sb.onclick = function(){ openSources(srcs); };
+    act.appendChild(sb);
+  }
+  var wa = mk("WhatsApp");
+  wa.onclick = function(){ window.open("https://wa.me/?text=" + encodeURIComponent(String(m.content || "").slice(0, 1500)), "_blank"); };
+  more.appendChild(wa);
   if(window.shareMsg){
-    var shb = document.createElement("button");
-    shb.className = "cpbtn";
-    shb.textContent = "\u2934 Share";
+    var shb = mk("\u2934 Share");
     shb.onclick = function(){ shareMsg(m); };
-    act.appendChild(shb);
+    more.appendChild(shb);
   }
   if(window.reportWrong){
-    var rpb = document.createElement("button");
-    rpb.className = "cpbtn";
-    rpb.textContent = "\u26a0";
-    rpb.title = "Report a wrong answer";
+    var rpb = mk("\u26a0 Report a wrong answer", "Report a wrong answer");
     rpb.onclick = function(){ reportWrong(m); };
-    act.appendChild(rpb);
+    more.appendChild(rpb);
   }
   if(isLast){
-    var rg = document.createElement("button");
-    rg.className = "cpbtn";
-    rg.textContent = L("regen");
+    var rg = mk(L("regen"));
     rg.onclick = function(){ regenerate(); };
-    act.appendChild(rg);
+    more.appendChild(rg);
   }
+  var mb = mk("\u22ee", "More");
+  mb.setAttribute("aria-label", "More");
+  mb.onclick = function(e){
+    e.stopPropagation();
+    var open = more.classList.contains("on");
+    document.querySelectorAll(".moreMenu.on").forEach(function(x){ x.classList.remove("on"); });
+    if(!open) more.classList.add("on");
+  };
+  act.appendChild(mb);
+  act.appendChild(more);
   d.appendChild(act);
   var an = document.createElement("div");
   an.className = "aiNote";
@@ -2274,6 +2290,15 @@ function buildBot(m, isLast){
   d.appendChild(an);
   return d;
 }
+
+var _mdToHtml0 = mdToHtml;
+mdToHtml = function(s){
+  return _mdToHtml0(s)
+    .replace(/\[\[logo:(\d{1,7})\]\]/g, '<img class="tlogo" loading="lazy" referrerpolicy="no-referrer" alt="" src="https://a.espncdn.com/i/teamlogos/soccer/500/$1.png" onerror="this.remove()">')
+    .replace(/\[\[crest:(\d{1,7})\]\]/g, '<img class="tlogo" loading="lazy" referrerpolicy="no-referrer" alt="" src="https://crests.football-data.org/$1.svg" onerror="this.remove()">')
+    .replace(/\[\[(?:logo|crest):[^\]]*\]\]/g, "");
+};
+document.addEventListener("click", function(){ document.querySelectorAll(".moreMenu.on").forEach(function(x){ x.classList.remove("on"); }); });
 
 function regenerate(){
   if(loading) return;
@@ -2316,10 +2341,12 @@ function renderAll(){
     var sub = n ? L("help2") : L("ask");
     var sugList = ["i1","i2","i3","i4"].map(function(k){ return L(k); });
     if((!uiLang || uiLang === "en") && window.nestyGreeting){ var gr = window.nestyGreeting(n); title = gr.title; sub = gr.sub; sugList = gr.sugs; }
-    chat.innerHTML = '<div id="welcome"><img src="/icon-192.png" alt=""><h2>' + title + '</h2><div>' + sub + '</div><div class="sugs" id="sugs"></div></div>';
-    sugList.forEach(function(label){
+    chat.innerHTML = '<div id="welcome"><div class="wlogo"><img src="/icon-192.png" alt=""></div><h2>' + title + '</h2><div class="wsub">' + sub + '</div><div class="sugs" id="sugs"></div><div class="wtag">Chat \u00b7 Pictures \u00b7 Study \u00b7 Voice</div></div>';
+    var sugIcons = ["\ud83d\udca1", "\ud83c\udfa8", "\ud83c\udf93", "\u270d\ufe0f"];
+    sugList.forEach(function(label, si){
       var b = document.createElement("button");
-      b.textContent = label;
+      var ic = document.createElement("span"); ic.className = "si"; ic.textContent = sugIcons[si % 4];
+      b.appendChild(ic); b.appendChild(document.createTextNode(label));
       b.onclick = function(){ useSuggestion(label); };
       $("sugs").appendChild(b);
     });
