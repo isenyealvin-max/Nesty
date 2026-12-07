@@ -249,6 +249,7 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 .lpIcon img{width:78px;height:78px;object-fit:cover;border-radius:22px;box-shadow:0 4px 12px rgba(120,80,0,.3)}
 .lpCard h2{font-size:27px;line-height:1.15;margin:0 0 8px;font-weight:800;color:#3a2a00}
 .lpCard p{font-size:16.5px;line-height:1.55;margin:0 0 10px;color:#4d3700}
+.lpShot{display:block;width:100%;max-width:230px;height:auto;margin:6px auto 4px;border-radius:18px;box-shadow:0 8px 22px rgba(120,80,0,.32);border:2px solid rgba(255,255,255,.9)}
 .lpList{margin:12px 0 0;padding:0}
 .lpList li{list-style:none;position:relative;text-align:left;font-size:15.5px;line-height:1.45;padding:10px 12px 10px 38px;margin:8px 0;border-radius:14px;background:rgba(255,255,255,.7);color:#3a2a00;font-weight:600}
 .lpList li:before{content:"\2726";position:absolute;left:13px;top:9px;color:#d98f00;font-size:17px}
@@ -308,6 +309,34 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 .lpNav{display:flex;gap:10px;width:100%;max-width:440px}
 .lpBack{flex:0 0 auto;background:rgba(255,255,255,.6);color:#3a2a00;border:2px solid #3a2a00;border-radius:16px;padding:14px 20px;font-size:16px;font-weight:800}
 .lpNext{flex:1;background:linear-gradient(180deg,#4a3500,#241800);color:#ffd84d;border:0;border-radius:16px;padding:15px 20px;font-size:18px;font-weight:800;box-shadow:0 8px 18px rgba(60,40,0,.35)}
+.tlogo{width:20px;height:20px;object-fit:contain;vertical-align:middle;margin:0 5px 2px 0}
+/* welcome screen */
+#welcome{margin-top:12vh;animation:wIn .45s ease both}
+@keyframes wIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#welcome .wlogo{width:92px;height:92px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#fff6d6 0%,#ffe9a8 55%,rgba(255,217,102,0) 72%);box-shadow:0 0 38px rgba(242,169,0,.35)}
+#welcome .wlogo img{width:68px;height:68px;border-radius:50%;margin:0}
+#welcome h2{font-size:27px;font-weight:700;margin:0 0 6px}
+#welcome .wsub{font-size:15px;max-width:330px;margin:0 auto}
+#welcome .sugs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:420px;margin:22px auto 0}
+#welcome .sugs button{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;border-radius:18px;padding:14px 15px;font-size:14px;line-height:1.35;font-weight:700;color:var(--text);border:2.5px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(135deg,#ffe27a,#f2a900 55%,#ffd84d) border-box;box-shadow:0 0 0 3px rgba(242,169,0,.16),0 8px 20px rgba(242,169,0,.28);transition:transform .15s,box-shadow .15s}
+#welcome .sugs button:active{transform:scale(.96);box-shadow:0 0 0 4px rgba(242,169,0,.3),0 4px 12px rgba(242,169,0,.35)}
+#welcome .sugs .si{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#ffe27a,#f2a900);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 6px rgba(242,169,0,.5)}
+#welcome .wtag{margin-top:20px;font-size:12px;color:var(--muted);letter-spacing:.4px}
+/* answer action row + More menu */
+.actions{position:relative}
+.moreMenu{display:none;position:absolute;left:0;top:100%;z-index:30;min-width:200px;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:6px}
+.moreMenu.on{display:flex}
+.moreMenu .cpbtn{font-size:14px;text-align:left;margin:0;padding:10px 12px;border-radius:8px;width:100%;background:none;border:0}
+/* chat bar: one rounded pill, plus on the left, golden voice/send button */
+#inputWrap #bar{align-items:center;gap:2px;background:var(--card);border:1px solid var(--border);border-radius:30px;padding:6px 7px 6px 8px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+#inputWrap #bar .ibtn{background:transparent;border:0;width:40px;height:40px;color:var(--text)}
+#inputWrap #bar .ibtn.on{background:#e53935;color:#fff}
+#inputWrap #bar>.ibtn:first-child{font-size:32px;font-weight:300}
+#inputWrap #box{background:transparent;border:0;border-radius:0;padding:9px 6px;caret-color:#f2a900;align-self:center}
+#inputWrap #vm,#inputWrap #send{background:#ffc933;color:#2a2200;border-radius:50%;width:42px;height:42px}
+#inputWrap #send{display:none}
+#inputWrap #bar:has(#box:not(:placeholder-shown)) #send,#inputWrap #bar.busy #send{display:flex}
+#inputWrap #bar:has(#box:not(:placeholder-shown)) #vm,#inputWrap #bar.busy #vm{display:none}
 </style>
 <link rel="stylesheet" href="/skin.css">
 </head>
@@ -438,6 +467,8 @@ window.RED_LOGO = function(px){
       <input id="aDob" type="date" autocomplete="bday">
       <label class="xl">Gender</label>
       <select id="aGender"><option value="">Choose...</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other / prefer not to say</option></select>
+      <label class="xl">Country</label>
+      <select id="aCountry"><option value="">Choose...</option></select>
       <label class="xk"><input type="checkbox" id="aTerms"> <span>I agree to the <a href="/terms.html" target="_blank">Terms of Use</a> and the <a href="/privacy.html" target="_blank">Privacy Policy</a></span></label>
       </div>
       <input id="aEmail" type="email" data-ph="a_email" autocomplete="email">
@@ -468,6 +499,8 @@ window.RED_LOGO = function(px){
       <input id="pDob" type="date" autocomplete="bday">
       <label class="xl">Gender</label>
       <select id="pGender"><option value="">Choose...</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other / prefer not to say</option></select>
+      <label class="xl">Country</label>
+      <select id="pCountry"><option value="">Choose...</option></select>
       <label class="xk"><input type="checkbox" id="pTerms"> <span>I agree to the <a href="/terms.html" target="_blank">Terms of Use</a> and the <a href="/privacy.html" target="_blank">Privacy Policy</a></span></label>
       <button class="pbtn" id="profBtn" onclick="saveProfile()">Continue</button>
       <button class="lbtn" onclick="logout()" data-i="logout"></button>
@@ -500,6 +533,7 @@ window.RED_LOGO = function(px){
     <div class="legal"><a href="#" onclick="showLanding();return false" data-i="lp_what"></a></div>
     <div class="legal" id="legal"></div>
     <div class="legal" id="verAuth"></div>
+    <div class="legal"><a href="https://YOUR-DIRECTORY-URL.com" target="_blank" rel="noopener">Featured on Directory Name</a></div>
   </div>
 </div>
 
@@ -706,8 +740,11 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V35";
+var VERSION = "V38";
 var VERSIONS = [
+  ["V38", "Bolder gold welcome cards, the grey Share, Sources and other answer buttons are back, and tables always show as real tables."],
+  ["V37", "Ask Nesty about upcoming football games and match stats, and league tables now show each club badge."],
+  ["V36", "A new welcome screen when you start a chat, and a tidier answer bar: Copy, like, dislike and read aloud stay in view, and everything else is under the More button."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
   ["V34", "Pay for a plan online with M-Pesa, Airtel Money or a card. Your plan starts as soon as the payment is confirmed."],
   ["V33", "Ask Nesty to show you something and it finds real pictures from the web. Nesty now talks about the pictures it makes, shares helpful links, and the Install button is always there."],
@@ -1238,7 +1275,7 @@ if("serviceWorker" in navigator){
 }
 
 /* ---------- Account (email code, no password) ---------- */
-var pendDob = "", pendGender = "", pendAge = 0, resetUid = "", resetSec = "";
+var pendDob = "", pendGender = "", pendCountry = "", pendAge = 0, resetUid = "", resetSec = "";
 function pwProblem(p){
   p = String(p || "");
   if(p.length < 8 || !/[A-Z]/.test(p) || !/[a-z]/.test(p) || !/[0-9]/.test(p) || !/[^A-Za-z0-9]/.test(p)) return "e_rules";
@@ -1308,6 +1345,8 @@ function showAuth(){
   $("auth").style.display = "flex";
   drawAuth();
 }
+var COUNTRIES = "Kenya|Uganda|Tanzania|Rwanda|Burundi|Ethiopia|Somalia|South Sudan|Nigeria|Ghana|South Africa|Zambia|Zimbabwe|Malawi|Mozambique|Democratic Republic of the Congo|Afghanistan|Albania|Algeria|Andorra|Angola|Argentina|Armenia|Australia|Austria|Azerbaijan|Bahamas|Bahrain|Bangladesh|Barbados|Belarus|Belgium|Belize|Benin|Bhutan|Bolivia|Bosnia and Herzegovina|Botswana|Brazil|Brunei|Bulgaria|Burkina Faso|Cambodia|Cameroon|Canada|Cape Verde|Central African Republic|Chad|Chile|China|Colombia|Comoros|Congo|Costa Rica|Croatia|Cuba|Cyprus|Czechia|Denmark|Djibouti|Dominican Republic|Ecuador|Egypt|El Salvador|Eritrea|Estonia|Eswatini|Fiji|Finland|France|Gabon|Gambia|Georgia|Germany|Greece|Guatemala|Guinea|Haiti|Honduras|Hungary|Iceland|India|Indonesia|Iran|Iraq|Ireland|Israel|Italy|Ivory Coast|Jamaica|Japan|Jordan|Kazakhstan|Kuwait|Kyrgyzstan|Laos|Latvia|Lebanon|Lesotho|Liberia|Libya|Lithuania|Luxembourg|Madagascar|Malaysia|Maldives|Mali|Malta|Mauritania|Mauritius|Mexico|Moldova|Mongolia|Montenegro|Morocco|Myanmar|Namibia|Nepal|Netherlands|New Zealand|Nicaragua|Niger|North Macedonia|Norway|Oman|Pakistan|Palestine|Panama|Papua New Guinea|Paraguay|Peru|Philippines|Poland|Portugal|Qatar|Romania|Russia|Saudi Arabia|Senegal|Serbia|Seychelles|Sierra Leone|Singapore|Slovakia|Slovenia|South Korea|Spain|Sri Lanka|Sudan|Suriname|Sweden|Switzerland|Syria|Taiwan|Tajikistan|Thailand|Togo|Trinidad and Tobago|Tunisia|Turkey|Turkmenistan|Ukraine|United Arab Emirates|United Kingdom|United States|Uruguay|Uzbekistan|Venezuela|Vietnam|Yemen|Other".split("|");
+(function(){ ["aCountry","pCountry"].forEach(function(id){ var s = document.getElementById(id); if(!s) return; COUNTRIES.forEach(function(c){ var o = document.createElement("option"); o.value = c; o.textContent = c; s.appendChild(o); }); }); })();
 /* ---------- date of birth, gender and agreeing to the terms (everyone, including Google sign-ins and older accounts) ---------- */
 function calcAge(dob){
   var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(dob || ""); if(!m) return 0;
@@ -1319,18 +1358,19 @@ function isBirthday(dob){
   var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(dob || ""); if(!m) return false;
   var n = new Date(); return n.getMonth() + 1 === parseInt(m[2], 10) && n.getDate() === parseInt(m[3], 10);
 }
-function profileProblem(dob, gender, terms){
+function profileProblem(dob, gender, terms, country){
   var a = calcAge(dob);
   if(!dob) return "Please choose your date of birth.";
   if(new Date(dob) > new Date() || a > 120) return "That date of birth does not look right.";
   if(a < 5) return "Nesty is for people aged 5 and older.";
   if(!gender) return "Please choose your gender.";
+  if(!country) return "Please choose your country.";
   if(!terms) return "Please tick the box to agree to the Terms and Privacy Policy.";
   return "";
 }
 function needProfile(){
   var pf = (user && user.prefs) || {};
-  return !(pf.dob && pf.gender && pf.termsAt && calcAge(pf.dob) >= 5);
+  return !(pf.dob && pf.gender && pf.country && pf.termsAt && calcAge(pf.dob) >= 5);
 }
 function showProfile(){
   var pf = (user && user.prefs) || {};
@@ -1339,15 +1379,16 @@ function showProfile(){
   $("pDob").max = new Date().toISOString().slice(0, 10);
   $("pDob").value = pf.dob || pendDob || "";
   $("pGender").value = pf.gender || pendGender || "";
+  $("pCountry").value = pf.country || pendCountry || "";
   $("pTerms").checked = false;
 }
 async function saveProfile(){
-  var dob = $("pDob").value, g = $("pGender").value, t = $("pTerms").checked;
-  var pe = profileProblem(dob, g, t);
+  var dob = $("pDob").value, g = $("pGender").value, t = $("pTerms").checked, co = $("pCountry").value;
+  var pe = profileProblem(dob, g, t, co);
   if(pe){ $("authErr").textContent = pe; return; }
   $("profBtn").disabled = true; $("authErr").textContent = "";
   try{
-    await savePrefs({dob: dob, gender: g, age: calcAge(dob), termsAt: Date.now()});
+    await savePrefs({dob: dob, gender: g, country: co, age: calcAge(dob), termsAt: Date.now()});
     showApp();
   }catch(e){ $("authErr").textContent = (e && e.message) || L("e_send"); }
   $("profBtn").disabled = false;
@@ -1394,10 +1435,10 @@ async function submitAuth(){
   if(authMode === "signup"){
     pendFirst = $("aFirst").value.trim().replace(/\s+/g, " ");
     pendLast = $("aLast").value.trim().replace(/\s+/g, " ");
-    pendDob = $("aDob").value; pendGender = $("aGender").value;
+    pendDob = $("aDob").value; pendGender = $("aGender").value; pendCountry = $("aCountry").value;
     pendAge = calcAge(pendDob);
     if(!pendFirst || !pendLast){ $("authErr").textContent = L("e_names"); return; }
-    var pe = profileProblem(pendDob, pendGender, $("aTerms").checked);
+    var pe = profileProblem(pendDob, pendGender, $("aTerms").checked, pendCountry);
     if(pe){ $("authErr").textContent = pe; return; }
     $("sendBtn").disabled = true;
     $("authErr").textContent = "";
@@ -1534,10 +1575,10 @@ async function savePassword(){
     if(!user.name && first){ await account.updateName((first + " " + last).trim()); }
     var ch = {pwSet: true};
     if(first){ ch.firstName = first; ch.lastName = last; }
-    if(pendDob && pendGender){ ch.dob = pendDob; ch.gender = pendGender; ch.age = calcAge(pendDob); ch.termsAt = Date.now(); }
+    if(pendDob && pendGender){ ch.dob = pendDob; ch.gender = pendGender; ch.country = pendCountry; ch.age = calcAge(pendDob); ch.termsAt = Date.now(); }
     else if(age){ ch.age = age; }
     await savePrefs(ch);
-    pendFirst = ""; pendLast = ""; pendAge = 0; pendDob = ""; pendGender = "";
+    pendFirst = ""; pendLast = ""; pendAge = 0; pendDob = ""; pendGender = ""; pendCountry = "";
     showApp();
   }catch(e){
     $("authErr").textContent = (e && e.message) || L("e_send");
@@ -2105,6 +2146,10 @@ function buildBot(m, isLast){
         code = code.slice(nl + 1);
       }
       code = code.replace(/\n+$/,"");
+      if((lang === "" || lang === "md" || lang === "markdown" || lang === "text" || lang === "txt" || lang === "table") && /^\s*\|.*\|\s*\n\s*\|?\s*:?-{2,}/.test(code)){
+        var tbx = document.createElement("div"); tbx.className = "txt"; tbx.innerHTML = mdToHtml(code); d.appendChild(tbx);
+        continue;
+      }
       var wrap = document.createElement("div");
       wrap.className = "code";
       var bar = document.createElement("div");
@@ -2183,28 +2228,24 @@ function buildBot(m, isLast){
   }
   var act = document.createElement("div");
   act.className = "actions";
-  var cp = document.createElement("button");
-  cp.className = "cpbtn";
-  cp.textContent = L("copy");
+  var more = document.createElement("div");
+  more.className = "moreMenu";
+  function mk(label, title){ var x = document.createElement("button"); x.className = "cpbtn"; x.textContent = label; if(title) x.title = title; return x; }
+  var cp = mk(L("copy"));
   cp.onclick = function(){ copyText(m.content, cp); };
   act.appendChild(cp);
   var srcs = (m.sources || []).filter(function(so){ return so && /^https?:\/\//.test(so.uri || ""); });
   if(srcs.length){
-    var sb = document.createElement("button");
-    sb.className = "cpbtn";
-    sb.textContent = "\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")";
+    var sb = mk("\ud83d\udd17 " + L("sources_btn") + " (" + srcs.length + ")");
     sb.onclick = function(){ openSources(srcs); };
     act.appendChild(sb);
   }
-  var wa = document.createElement("button");
-  wa.className = "cpbtn";
-  wa.textContent = "WhatsApp";
-  wa.onclick = function(){ window.open("https://wa.me/?text=" + encodeURIComponent(String(m.content || "").slice(0, 1500)), "_blank"); };
-  act.appendChild(wa);
-  var rd = document.createElement("button");
-  rd.className = "cpbtn";
-  rd.textContent = "\ud83d\udd0a";
-  rd.title = "Read aloud";
+  if(window.shareMsg){
+    var shb = mk("\u2934 Share");
+    shb.onclick = function(){ shareMsg(m); };
+    act.appendChild(shb);
+  }
+  var rd = mk("\ud83d\udd0a", "Read aloud");
   rd.onclick = function(){
     if(!window.speechSynthesis){ toast("Voice not supported"); return; }
     if(speakingNow){ speakingNow = false; speechSynthesis.cancel(); return; }
@@ -2212,9 +2253,7 @@ function buildBot(m, isLast){
   };
   act.appendChild(rd);
   ["up", "down"].forEach(function(kind){
-    var fb = document.createElement("button");
-    fb.className = "cpbtn";
-    fb.textContent = kind === "up" ? "\ud83d\udc4d" : "\ud83d\udc4e";
+    var fb = mk(kind === "up" ? "\ud83d\udc4d" : "\ud83d\udc4e", kind === "up" ? "Good answer" : "Bad answer");
     if(m.fb === kind){ fb.style.background = "var(--btn)"; fb.style.color = "var(--btnText)"; }
     fb.onclick = function(){
       if(m.fb === kind){ m.fb = ""; saveChat(); renderAll(); return; }
@@ -2225,28 +2264,29 @@ function buildBot(m, isLast){
     };
     act.appendChild(fb);
   });
-  if(window.shareMsg){
-    var shb = document.createElement("button");
-    shb.className = "cpbtn";
-    shb.textContent = "\u2934 Share";
-    shb.onclick = function(){ shareMsg(m); };
-    act.appendChild(shb);
-  }
+  var wa = mk("WhatsApp");
+  wa.onclick = function(){ window.open("https://wa.me/?text=" + encodeURIComponent(String(m.content || "").slice(0, 1500)), "_blank"); };
+  more.appendChild(wa);
   if(window.reportWrong){
-    var rpb = document.createElement("button");
-    rpb.className = "cpbtn";
-    rpb.textContent = "\u26a0";
-    rpb.title = "Report a wrong answer";
+    var rpb = mk("\u26a0 Report a wrong answer", "Report a wrong answer");
     rpb.onclick = function(){ reportWrong(m); };
-    act.appendChild(rpb);
+    more.appendChild(rpb);
   }
   if(isLast){
-    var rg = document.createElement("button");
-    rg.className = "cpbtn";
-    rg.textContent = L("regen");
+    var rg = mk(L("regen"));
     rg.onclick = function(){ regenerate(); };
-    act.appendChild(rg);
+    more.appendChild(rg);
   }
+  var mb = mk("\u22ee", "More");
+  mb.setAttribute("aria-label", "More");
+  mb.onclick = function(e){
+    e.stopPropagation();
+    var open = more.classList.contains("on");
+    document.querySelectorAll(".moreMenu.on").forEach(function(x){ x.classList.remove("on"); });
+    if(!open) more.classList.add("on");
+  };
+  act.appendChild(mb);
+  act.appendChild(more);
   d.appendChild(act);
   var an = document.createElement("div");
   an.className = "aiNote";
@@ -2254,6 +2294,15 @@ function buildBot(m, isLast){
   d.appendChild(an);
   return d;
 }
+
+var _mdToHtml0 = mdToHtml;
+mdToHtml = function(s){
+  return _mdToHtml0(s)
+    .replace(/\[\[logo:(\d{1,7})\]\]/g, '<img class="tlogo" loading="lazy" referrerpolicy="no-referrer" alt="" src="https://a.espncdn.com/i/teamlogos/soccer/500/$1.png" onerror="this.remove()">')
+    .replace(/\[\[crest:(\d{1,7})\]\]/g, '<img class="tlogo" loading="lazy" referrerpolicy="no-referrer" alt="" src="https://crests.football-data.org/$1.svg" onerror="this.remove()">')
+    .replace(/\[\[(?:logo|crest):[^\]]*\]\]/g, "");
+};
+document.addEventListener("click", function(){ document.querySelectorAll(".moreMenu.on").forEach(function(x){ x.classList.remove("on"); }); });
 
 function regenerate(){
   if(loading) return;
@@ -2279,6 +2328,7 @@ function makeImageChecked(prompt){
 
 function setSendIcon(){
   $("send").innerHTML = loading ? "&#9632;" : "&#8593;";
+  $("bar").classList.toggle("busy", !!loading);
 }
 
 function useSuggestion(txt){
@@ -2295,10 +2345,12 @@ function renderAll(){
     var sub = n ? L("help2") : L("ask");
     var sugList = ["i1","i2","i3","i4"].map(function(k){ return L(k); });
     if((!uiLang || uiLang === "en") && window.nestyGreeting){ var gr = window.nestyGreeting(n); title = gr.title; sub = gr.sub; sugList = gr.sugs; }
-    chat.innerHTML = '<div id="welcome"><img src="/icon-192.png" alt=""><h2>' + title + '</h2><div>' + sub + '</div><div class="sugs" id="sugs"></div></div>';
-    sugList.forEach(function(label){
+    chat.innerHTML = '<div id="welcome"><div class="wlogo"><img src="/icon-192.png" alt=""></div><h2>' + title + '</h2><div class="wsub">' + sub + '</div><div class="sugs" id="sugs"></div><div class="wtag">Chat \u00b7 Pictures \u00b7 Study \u00b7 Voice</div></div>';
+    var sugIcons = ["\ud83d\udca1", "\ud83c\udfa8", "\ud83c\udf93", "\u270d\ufe0f"];
+    sugList.forEach(function(label, si){
       var b = document.createElement("button");
-      b.textContent = label;
+      var ic = document.createElement("span"); ic.className = "si"; ic.textContent = sugIcons[si % 4];
+      b.appendChild(ic); b.appendChild(document.createTextNode(label));
       b.onclick = function(){ useSuggestion(label); };
       $("sugs").appendChild(b);
     });
@@ -2432,6 +2484,7 @@ async function ask(){
         userName: firstName(),
         safe: (window.nestySafe && nestySafe()) || undefined,
         gender: (user.prefs && user.prefs.gender) || undefined,
+        country: (user.prefs && user.prefs.country) || undefined,
         birthday: (user.prefs && isBirthday(user.prefs.dob)) || undefined,
         today: todayText(),
         instructions: (user.prefs && user.prefs.instructions) || "",
@@ -3576,11 +3629,11 @@ lp5_t:"Pakia faili zako",lp5_d:"Mwonyeshe Nesty nyaraka zako naye ataanza kazi."
 lp6_t:"Kwa nini utumie Nesty?",lp6_d:"Kwa sababu imetengenezwa kuwa rahisi, ya haraka na yako.",lp6_1:"Bure kuanza, na maboresho unapohitaji zaidi",lp6_2:"Haraka, rafiki na rahisi kwenye simu yako",lp6_3:"Mazungumzo yako ni yako: yafute wakati wowote",lp6_4:"Isakinishe kama programu na itumie popote"
 });
 var LP = [
-  {icon: "img", n: 1, items: 0},
+  {icon: "img", n: 1, items: 0, shot: "chat"},
   {icon: "\ud83d\udca1", n: 2, items: 4},
-  {icon: "\ud83e\udde0", n: 3, items: 4},
-  {icon: "\ud83c\udfa8", n: 4, items: 3},
-  {icon: "\ud83d\udcce", n: 5, items: 3},
+  {icon: "\ud83e\udde0", n: 3, items: 4, shot: "smart"},
+  {icon: "\ud83c\udfa8", n: 4, items: 3, shot: "images"},
+  {icon: "\ud83d\udcce", n: 5, items: 3, shot: "files"},
   {icon: "\ud83c\udfc6", n: 6, items: 4}
 ];
 STR.en.lp7_t = "Meet Study Center"; STR.en.lp7_d = "Switch to Omni smart and a Study Center opens, made for learners.";
@@ -3588,7 +3641,7 @@ STR.en.lp7_1 = "Exams that Nesty marks, with friendly feedback"; STR.en.lp7_2 = 
 STR.en.lp8_t = "Ten models, ten plans"; STR.en.lp8_d = "Pick the model that fits the job, and the plan that fits you.";
 STR.en.lp8_1 = "NEPTUNE 5.5 and Nova 5.5 are free"; STR.en.lp8_2 = "Nuvida 5.5 for everyday work, Hiaru 5.1 for office work"; STR.en.lp8_3 = "Omni smart for learning, Tyra for research"; STR.en.lp8_4 = "Max gives you every model";
 var lpIdx = 0;
-LP.splice(5, 0, {icon: "\ud83c\udf93", n: 7, items: 4}, {icon: "\ud83e\udde0", n: 8, items: 4});
+LP.splice(5, 0, {icon: "\ud83c\udf93", n: 7, items: 4, shot: "study"}, {icon: "\ud83e\udde0", n: 8, items: 4, shot: "models"});
 function setThemeColor(c){
   var mt = document.querySelector('meta[name="theme-color"]');
   if(mt) mt.setAttribute("content", c);
@@ -3596,6 +3649,7 @@ function setThemeColor(c){
 function lpRender(){
   var sl = LP[lpIdx], k = "lp" + sl.n;
   var h = '<div class="lpIcon">' + (sl.icon === "img" ? '<img src="/icon-192.png" alt="">' : sl.icon) + '</div><h2>' + esc(L(k + "_t")) + '</h2><p>' + esc(L(k + "_d")) + '</p>';
+  if(sl.shot) h += '<img class="lpShot" src="/lp-' + sl.shot + '.svg" alt="" onerror="this.remove()">';
   if(sl.items){
     h += '<ul class="lpList">';
     for(var i = 1; i <= sl.items; i++) h += '<li>' + esc(L(k + "_" + i)) + '</li>';

@@ -208,7 +208,7 @@ const FB_CLUBS = [
   ["ger.1", "BL1", /\b(bayern|dortmund|leverkusen|leipzig|frankfurt)\b/gi],
   ["fra.1", "FL1", /\b(psg|paris saint|marseille|lyon|monaco)\b/gi],
 ];
-const FB_INTENT = /\b(score|scores|live|update|updates|playing|game|games|match|matches|result|results|fixture|fixtures|kick ?off|line ?ups?|table|standings?|top scorers?|golden boot|who won|winning|leading)\b/i;
+const FB_INTENT = /\b(score|scores|live|update|updates|playing|game|games|match|matches|result|results|fixture|fixtures|kick ?off|line ?ups?|table|standings?|top scorers?|golden boot|who won|winning|leading|upcoming|next|schedule|stats?|statistics|possession|shots|corners|fouls|offsides|h2h|head to head)\b/i;
 const FB_ALIAS = { "man city": "manchester city", "man utd": "manchester united", "man united": "manchester united", "manchester utd": "manchester united", "spurs": "tottenham", "barca": "barcelona", "juve": "juventus", "psg": "paris saint" };
 
 function footballIntent(text) {
@@ -227,7 +227,12 @@ function footballIntent(text) {
       if (!espn) { espn = cl[0]; fd = cl[1]; }
     }
   }
-  if (!espn) return null;
+  if (!espn) {
+    if (/football|soccer|fixtures?|upcoming (games|matches)|next (games|matches)|(games|matches) (today|tonight|tomorrow|this week|this weekend)|top leagues/i.test(text)) {
+      return { espn: "", fd: "", clubs: [], multi: true };
+    }
+    return null;
+  }
   return { espn: espn, fd: fd, clubs: clubs };
 }
 
@@ -252,9 +257,10 @@ function ymd(offset) {
   return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
 }
 
-async function espnScores(league, clubs, dbg) {
+async function espnScores(league, clubs, dbg, opts) {
+  opts = opts || {};
   const base = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard";
-  let d = await jget(base + "?limit=100&dates=" + ymd(-2) + "-" + ymd(7), null, dbg);
+  let d = await jget(base + "?limit=100&dates=" + ymd(opts.from === undefined ? -2 : opts.from) + "-" + ymd(opts.to === undefined ? 7 : opts.to), null, dbg);
   let evs = d && d.events;
   if (!evs || !evs.length) {
     d = await jget(base, null, dbg);
@@ -280,7 +286,8 @@ async function espnScores(league, clubs, dbg) {
       const ty = st.type || {};
       const state = ty.state;
       const when = String(ev.date || comp.date || "").slice(0, 16).replace("T", " ") + " UTC";
-      let line = when + " | " + hn + (state === "pre" ? " vs " : " " + home.score + "-" + away.score + " ") + an + " | " +
+      if (opts.statsOut && (state === "post" || state === "in")) opts.statsOut.push({ id: ev.id, league: league, hn: hn, an: an });
+      let line = when + " | " + hn + " [[logo:" + (home.team.id || "") + "]]" + (state === "pre" ? " vs " : " " + home.score + "-" + away.score + " ") + an + " [[logo:" + (away.team.id || "") + "]] | " +
         (state === "in" ? "LIVE " + (st.displayClock || ty.shortDetail || "") : state === "post" ? "FINAL (" + (ty.shortDetail || ty.detail || "FT") + ")" : "NOT STARTED");
       const names = {};
       cs.forEach(function (x) { names[x.team && x.team.id] = x.team && x.team.displayName; });
@@ -293,7 +300,23 @@ async function espnScores(league, clubs, dbg) {
     } catch (e) {}
   });
   if (dbg) dbg.push("matched " + lines.length);
-  return lines.slice(0, 12).join("\n");
+  return lines.slice(0, opts.max || 12).join("\n");
+}
+
+async function espnMatchStats(league, id, hn, an) {
+  const d = await jget("https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/summary?event=" + id);
+  const teams = d && d.boxscore && d.boxscore.teams;
+  if (!teams || teams.length < 2) return "";
+  const names = {};
+  teams.forEach(function (t, i) {
+    (t.statistics || []).forEach(function (s) {
+      const k = s.label || s.name;
+      if (!names[k]) names[k] = [];
+      names[k][i] = s.displayValue;
+    });
+  });
+  const rows = Object.keys(names).map(function (k) { return k + ": " + (names[k][0] || "-") + " (" + hn + ") vs " + (names[k][1] || "-") + " (" + an + ")"; });
+  return rows.length ? hn + " vs " + an + "\n   " + rows.join("\n   ") : "";
 }
 
 async function espnTable(league) {
@@ -303,7 +326,7 @@ async function espnTable(league) {
   const rows = entries.map(function (e) {
     const s = {};
     (e.stats || []).forEach(function (x) { s[x.name] = x.value; });
-    return { name: e.team && e.team.displayName, rank: s.rank, p: s.gamesPlayed, w: s.wins, d: s.ties, l: s.losses, gd: s.pointDifferential, pts: s.points };
+    return { name: (e.team && e.team.displayName) + " [[logo:" + ((e.team && e.team.id) || "") + "]]", rank: s.rank, p: s.gamesPlayed, w: s.wins, d: s.ties, l: s.losses, gd: s.pointDifferential, pts: s.points };
   });
   rows.sort(function (a, b) {
     if (a.rank && b.rank) return a.rank - b.rank;
@@ -320,7 +343,7 @@ async function fdStandings(env, code) {
   const tb = st && st.standings && (st.standings.find(function (s) { return s.type === "TOTAL"; }) || st.standings[0]);
   if (!tb || !tb.table || !tb.table.length) return "";
   return tb.table.map(function (r) {
-    return r.position + ". " + r.team.name + " | P" + r.playedGames + " W" + r.won + " D" + r.draw + " L" + r.lost + " | GD " + r.goalDifference + " | " + r.points + " pts";
+    return r.position + ". " + r.team.name + " [[crest:" + r.team.id + "]] | P" + r.playedGames + " W" + r.won + " D" + r.draw + " L" + r.lost + " | GD " + r.goalDifference + " | " + r.points + " pts";
   }).join("\n");
 }
 
@@ -331,10 +354,31 @@ async function footballFacts(env, text) {
   const out = [];
   const sources = [];
   const dbg = [];
-  const scores = await espnScores(it.espn, it.clubs, dbg);
+  const upcoming = /upcoming|next|fixtures?|schedule|coming|this week|weekend|tomorrow|tonight|later|today/i.test(text);
+  const wantStats = /stats?|statistics|possession|shots|corners|fouls|offsides|cards|head to head|h2h/i.test(text);
+  const win = upcoming ? { from: 0, to: it.clubs.length ? 30 : 10 } : {};
+  const statsOut = [];
+  let scores = "";
+  if (it.multi) {
+    const LG = [["eng.1", "Premier League"], ["esp.1", "La Liga"], ["ita.1", "Serie A"], ["ger.1", "Bundesliga"], ["fra.1", "Ligue 1"], ["uefa.champions", "Champions League"]];
+    for (const l of LG) {
+      const s = await espnScores(l[0], [], dbg, Object.assign({ max: 6, statsOut: statsOut }, win));
+      if (s) scores += (scores ? "\n" : "") + "[" + l[1] + "]\n" + s;
+    }
+  } else {
+    scores = await espnScores(it.espn, it.clubs, dbg, Object.assign({ statsOut: statsOut }, win));
+  }
   if (scores) {
-    out.push("MATCHES (UTC times; 'LIVE' means in play now, 'FINAL' means finished):\n" + scores);
+    out.push("MATCHES (UTC times; 'LIVE' means in play now, 'FINAL' means finished, 'NOT STARTED' means upcoming):\n" + scores);
     sources.push({ title: "ESPN soccer scoreboard", uri: "https://www.espn.com/soccer/scoreboard" });
+  }
+  if (wantStats && statsOut.length) {
+    let st = "";
+    for (const m of statsOut.slice(0, 2)) {
+      const one = await espnMatchStats(m.league, m.id, m.hn, m.an);
+      if (one) st += (st ? "\n" : "") + one;
+    }
+    if (st) out.push("MATCH STATS (from the live feed):\n" + st);
   }
   if (/table|standings?|position|leading|top of|relegation|title race|log\b/i.test(text)) {
     let tbl = await fdStandings(env, it.fd);
@@ -611,7 +655,7 @@ HOW YOU TALK
 - Be honest. If you are not sure, say so instead of guessing. Think step by step for maths and logic.
 
 FORMAT
-- Use clear Markdown. Use **bold** for key words, short bullet or numbered lists for steps, and a Markdown table when comparing things. Use headings only for long answers. Leave a blank line between ideas so the text is easy to read.
+- Always show tables as a normal Markdown table directly in the answer, never inside a code block. Use clear Markdown. Use **bold** for key words, short bullet or numbered lists for steps, and a Markdown table when comparing things. Use headings only for long answers. Leave a blank line between ideas so the text is easy to read.
 - Whenever you write something the user may copy or keep (an email, letter, essay, message, poem, or ANY code or file), put it inside a code block with triple backticks and the language, for example html, python, js, csv, md or txt. The app shows Copy and Download buttons on code blocks (and a Preview button for html), so a file is made by putting its full content in ONE code block. Say what the file is for. For a Word document, write the content as Markdown inside ONE code block tagged docx (use # for the title, ## for headings, - for bullets, 1. for numbered lists, **bold**, and Markdown tables; on forms use lines of ____________ as fill-in blanks). For a PDF use the same Markdown in a block tagged pdf. For an Excel sheet put CSV rows in ONE block tagged xlsx (first row is the header; a value starting with = is a formula; start another sheet with a line like ## Sheet name). The app turns these blocks into real downloadable Word, PDF and Excel files, so NEVER write XML, OpenXML, base64 or instructions about pasting text into a file. Around the block write only one or two friendly lines.
 - For flashcards, put them in ONE code block tagged flashcards: each card is two lines, "Q: question" then "A: short answer", with a blank line between cards (8 to 12 cards unless asked otherwise). The app turns it into flip cards the user can tap, shuffle and swipe through. Keep each answer to one or two short sentences.
 - You cannot run code yourself. Say so politely if asked.
@@ -632,6 +676,8 @@ SEARCH AND IDENTITY
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
+  const homeCountry = String(body.country || "").replace(/[^\p{L}\s'\-]/gu, "").trim().slice(0, 60);
+  if (homeCountry) system += " The user lives in " + homeCountry + ". Quietly match their country: use its spelling, currency, school system, units and local examples when relevant. Do not mention the country in every reply, and never say you were told it.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
   system += " CURRENT MODEL (say it ONLY if the user asks which model or AI they are using): " + MODEL_NAMES[modelId] + ".";
@@ -651,8 +697,8 @@ SEARCH AND IDENTITY
   if (liveFacts) {
     system +=
       " LIVE FOOTBALL DATA retrieved just now from a live sports feed:\n" + liveFacts +
-      "\nGive ONLY what is in this data: scores, whether the match is live or finished, scorers and times. NEVER invent possession, shots, minute-by-minute moments, injuries, line-ups or cards; if asked for those, say you only have the score and goals. If a match is FINAL say it has finished. If the user says something different from this data, politely trust the data and mention its status." +
-      "\nAnswer football questions using ONLY this data and copy numbers exactly. For a table, show a Markdown table with the columns Pos, Club, P, W, D, L, GD, Pts for ALL teams, in this exact order; never add, drop, merge, rename or reorder teams. If something asked is not in this data, say you do not have it. Say it is live data as of today. Do not write a Sources section; the app shows it.";
+      "\nGive ONLY what is in this data: scores, whether the match is live or finished, scorers and times. Use the MATCH STATS block for possession, shots, corners, fouls and cards when it is present; NEVER invent any statistic, minute-by-minute moment, injury or line-up that is not in this data, and if it is missing, say that detail is not available yet. UPCOMING games are the ones marked NOT STARTED: list them with date and kickoff time (UTC, and also say the Kenya time = UTC+3). If a match is FINAL say it has finished. If the user says something different from this data, politely trust the data and mention its status." +
+      "\nAnswer football questions using ONLY this data and copy numbers exactly. For a table, show a Markdown table with the columns Pos, Club, P, W, D, L, GD, Pts for ALL teams, in this exact order; never add, drop, merge, rename or reorder teams. TABLES: always write tables as a normal Markdown table straight in your answer, never inside a code block. CLUB LOGOS: the data has tokens like [[logo:359]] or [[crest:57]] right after club names. Copy each token exactly, with the double square brackets, directly before or after that club name in your answer (in every table row for the Club column, and in match lists), because the app turns them into the club badge. Never invent a token. If something asked is not in this data, say you do not have it. Say it is live data as of today. Do not write a Sources section; the app shows it.";
   } else if (footballFailed) {
     system +=
       " The live football feed failed for this question. Do NOT state any live score, minute, possession, shots, scorers or line-ups, and do not guess results. Say you cannot get live match data right now and ask the user to try again in a minute.";
