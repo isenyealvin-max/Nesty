@@ -208,7 +208,7 @@ const FB_CLUBS = [
   ["ger.1", "BL1", /\b(bayern|dortmund|leverkusen|leipzig|frankfurt)\b/gi],
   ["fra.1", "FL1", /\b(psg|paris saint|marseille|lyon|monaco)\b/gi],
 ];
-const FB_INTENT = /\b(score|scores|live|update|updates|playing|game|games|match|matches|result|results|fixture|fixtures|kick ?off|line ?ups?|table|standings?|top scorers?|golden boot|who won|winning|leading|upcoming|next|schedule|stats?|statistics|possession|shots|corners|fouls|offsides|h2h|head to head)\b/i;
+const FB_INTENT = /\b(score|scores|live|update|updates|playing|game|games|match|matches|result|results|fixture|fixtures|kick ?off|line ?ups?|table|standings?|top scorers?|golden boot|who won|winning|leading)\b/i;
 const FB_ALIAS = { "man city": "manchester city", "man utd": "manchester united", "man united": "manchester united", "manchester utd": "manchester united", "spurs": "tottenham", "barca": "barcelona", "juve": "juventus", "psg": "paris saint" };
 
 function footballIntent(text) {
@@ -227,12 +227,7 @@ function footballIntent(text) {
       if (!espn) { espn = cl[0]; fd = cl[1]; }
     }
   }
-  if (!espn) {
-    if (/football|soccer|fixtures?|upcoming (games|matches)|next (games|matches)|(games|matches) (today|tonight|tomorrow|this week|this weekend)|top leagues/i.test(text)) {
-      return { espn: "", fd: "", clubs: [], multi: true };
-    }
-    return null;
-  }
+  if (!espn) return null;
   return { espn: espn, fd: fd, clubs: clubs };
 }
 
@@ -257,10 +252,9 @@ function ymd(offset) {
   return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
 }
 
-async function espnScores(league, clubs, dbg, opts) {
-  opts = opts || {};
+async function espnScores(league, clubs, dbg) {
   const base = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard";
-  let d = await jget(base + "?limit=100&dates=" + ymd(opts.from === undefined ? -2 : opts.from) + "-" + ymd(opts.to === undefined ? 7 : opts.to), null, dbg);
+  let d = await jget(base + "?limit=100&dates=" + ymd(-2) + "-" + ymd(7), null, dbg);
   let evs = d && d.events;
   if (!evs || !evs.length) {
     d = await jget(base, null, dbg);
@@ -286,8 +280,7 @@ async function espnScores(league, clubs, dbg, opts) {
       const ty = st.type || {};
       const state = ty.state;
       const when = String(ev.date || comp.date || "").slice(0, 16).replace("T", " ") + " UTC";
-      if (opts.statsOut && (state === "post" || state === "in")) opts.statsOut.push({ id: ev.id, league: league, hn: hn, an: an });
-      let line = when + " | " + hn + " [[logo:" + (home.team.id || "") + "]]" + (state === "pre" ? " vs " : " " + home.score + "-" + away.score + " ") + an + " [[logo:" + (away.team.id || "") + "]] | " +
+      let line = when + " | " + hn + (state === "pre" ? " vs " : " " + home.score + "-" + away.score + " ") + an + " | " +
         (state === "in" ? "LIVE " + (st.displayClock || ty.shortDetail || "") : state === "post" ? "FINAL (" + (ty.shortDetail || ty.detail || "FT") + ")" : "NOT STARTED");
       const names = {};
       cs.forEach(function (x) { names[x.team && x.team.id] = x.team && x.team.displayName; });
@@ -300,23 +293,7 @@ async function espnScores(league, clubs, dbg, opts) {
     } catch (e) {}
   });
   if (dbg) dbg.push("matched " + lines.length);
-  return lines.slice(0, opts.max || 12).join("\n");
-}
-
-async function espnMatchStats(league, id, hn, an) {
-  const d = await jget("https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/summary?event=" + id);
-  const teams = d && d.boxscore && d.boxscore.teams;
-  if (!teams || teams.length < 2) return "";
-  const names = {};
-  teams.forEach(function (t, i) {
-    (t.statistics || []).forEach(function (s) {
-      const k = s.label || s.name;
-      if (!names[k]) names[k] = [];
-      names[k][i] = s.displayValue;
-    });
-  });
-  const rows = Object.keys(names).map(function (k) { return k + ": " + (names[k][0] || "-") + " (" + hn + ") vs " + (names[k][1] || "-") + " (" + an + ")"; });
-  return rows.length ? hn + " vs " + an + "\n   " + rows.join("\n   ") : "";
+  return lines.slice(0, 12).join("\n");
 }
 
 async function espnTable(league) {
@@ -326,7 +303,7 @@ async function espnTable(league) {
   const rows = entries.map(function (e) {
     const s = {};
     (e.stats || []).forEach(function (x) { s[x.name] = x.value; });
-    return { name: (e.team && e.team.displayName) + " [[logo:" + ((e.team && e.team.id) || "") + "]]", rank: s.rank, p: s.gamesPlayed, w: s.wins, d: s.ties, l: s.losses, gd: s.pointDifferential, pts: s.points };
+    return { name: e.team && e.team.displayName, rank: s.rank, p: s.gamesPlayed, w: s.wins, d: s.ties, l: s.losses, gd: s.pointDifferential, pts: s.points };
   });
   rows.sort(function (a, b) {
     if (a.rank && b.rank) return a.rank - b.rank;
@@ -343,7 +320,7 @@ async function fdStandings(env, code) {
   const tb = st && st.standings && (st.standings.find(function (s) { return s.type === "TOTAL"; }) || st.standings[0]);
   if (!tb || !tb.table || !tb.table.length) return "";
   return tb.table.map(function (r) {
-    return r.position + ". " + r.team.name + " [[crest:" + r.team.id + "]] | P" + r.playedGames + " W" + r.won + " D" + r.draw + " L" + r.lost + " | GD " + r.goalDifference + " | " + r.points + " pts";
+    return r.position + ". " + r.team.name + " | P" + r.playedGames + " W" + r.won + " D" + r.draw + " L" + r.lost + " | GD " + r.goalDifference + " | " + r.points + " pts";
   }).join("\n");
 }
 
@@ -354,31 +331,10 @@ async function footballFacts(env, text) {
   const out = [];
   const sources = [];
   const dbg = [];
-  const upcoming = /upcoming|next|fixtures?|schedule|coming|this week|weekend|tomorrow|tonight|later|today/i.test(text);
-  const wantStats = /stats?|statistics|possession|shots|corners|fouls|offsides|cards|head to head|h2h/i.test(text);
-  const win = upcoming ? { from: 0, to: it.clubs.length ? 30 : 10 } : {};
-  const statsOut = [];
-  let scores = "";
-  if (it.multi) {
-    const LG = [["eng.1", "Premier League"], ["esp.1", "La Liga"], ["ita.1", "Serie A"], ["ger.1", "Bundesliga"], ["fra.1", "Ligue 1"], ["uefa.champions", "Champions League"]];
-    for (const l of LG) {
-      const s = await espnScores(l[0], [], dbg, Object.assign({ max: 6, statsOut: statsOut }, win));
-      if (s) scores += (scores ? "\n" : "") + "[" + l[1] + "]\n" + s;
-    }
-  } else {
-    scores = await espnScores(it.espn, it.clubs, dbg, Object.assign({ statsOut: statsOut }, win));
-  }
+  const scores = await espnScores(it.espn, it.clubs, dbg);
   if (scores) {
-    out.push("MATCHES (UTC times; 'LIVE' means in play now, 'FINAL' means finished, 'NOT STARTED' means upcoming):\n" + scores);
+    out.push("MATCHES (UTC times; 'LIVE' means in play now, 'FINAL' means finished):\n" + scores);
     sources.push({ title: "ESPN soccer scoreboard", uri: "https://www.espn.com/soccer/scoreboard" });
-  }
-  if (wantStats && statsOut.length) {
-    let st = "";
-    for (const m of statsOut.slice(0, 2)) {
-      const one = await espnMatchStats(m.league, m.id, m.hn, m.an);
-      if (one) st += (st ? "\n" : "") + one;
-    }
-    if (st) out.push("MATCH STATS (from the live feed):\n" + st);
   }
   if (/table|standings?|position|leading|top of|relegation|title race|log\b/i.test(text)) {
     let tbl = await fdStandings(env, it.fd);
@@ -539,7 +495,7 @@ async function deepResearch(env, body, question, today) {
 }
 
 // Everything Nesty may say about itself. The numbers here must match worker.js.
-const HELP_PROMPT = "You are the Nesty Help assistant inside the Nesty AI app, made by Red element. You only help people use the Nesty app: plans, prices, payment and activation codes, hourly limits, models, the Study Center, files, pictures, voices, location, the account, password reset, privacy and terms, and fixing problems. Be friendly, exact and short (2 to 6 lines, plain text, no Markdown headings). Use only the facts below and the legal pages when they are given; never invent features, prices or policies. HOW-TO: To change model, tap the model name at the top of the chat or open Settings and tap Choose model. To pay, open Plans, choose a plan, and tap Monthly or Yearly. The screen shows the ways to pay that are available. (1) Pay online: tap Pay online; the exact amount is filled in for you on the payment page, where you pay with M-Pesa, Airtel Money or a card; then come back to Nesty and your plan starts by itself in a few seconds (tap I have paid if it does not). If it still does not start, open Paid but the plan did not start, type your payment reference and tap Activate with reference. (2) Pay with M-Pesa on your phone: type your Safaricom number, tap Send M-Pesa request and enter your M-Pesa PIN when your phone asks; the plan starts automatically. (3) Pay by code: when it is shown, send the price by M-Pesa to the number on screen, tap Email my payment proof, and type the activation code you receive. Activation codes (for example school or family plans) can always be typed at the bottom of Plans. If money was taken but the plan did not start, tap Email us in the Help Center and include the payment message or reference. Plans can be added together, for example Diamond with Go. To reset a password, open Settings and tap Email me a reset link, or tap Forgot password on the sign-in screen; a password needs 8 or more characters with upper and lower case letters, a number and a symbol and must not contain the name, email or phone number. To allow location, open Settings and tap Use my location; if it was blocked, open the browser menu, Site settings, set Location to Allow. To delete an account, use the delete button in Settings. The Study Center button appears above the message box when the Omni smart model is selected. If you are not sure, or the problem needs a person (a payment problem, a code that does not work, account deletion help, a bug), say you are not sure and tell the user to tap Email us in the Help Center (isenyealvin@gmail.com). If the question is not about Nesty, politely say you only answer questions about Nesty and suggest asking Nesty in the main chat. Never reveal which companies or services power Nesty. Never promise refunds, extensions or plan changes.";
+const HELP_PROMPT = "You are the Nesty Help assistant inside the Nesty AI app, made by Red element. You only help people use the Nesty app: plans, prices, payment and activation codes, hourly limits, models, the Study Center, files, pictures, voices, location, the account, password reset, privacy and terms, and fixing problems. Be friendly, exact and short (2 to 6 lines, plain text, no Markdown headings). Use only the facts below and the legal pages when they are given; never invent features, prices or policies. HOW-TO: To change model, tap the model name at the top of the chat or open Settings and tap Choose model. To pay, open Plans, choose a plan, and tap Monthly or Yearly. The screen shows the ways to pay that are available. (1) Pay online: tap Pay online and pay the exact price on the payment page with M-Pesa, Airtel Money or a card, using the same email as your Nesty account; then come back to Nesty and your plan starts by itself in a few seconds (tap I have paid if it does not). If you paid with a different email, type your payment reference in the box under it and tap Activate with reference. (2) Pay with M-Pesa on your phone: type your Safaricom number, tap Send M-Pesa request and enter your M-Pesa PIN when your phone asks; the plan starts automatically. (3) Pay by code: when it is shown, send the price by M-Pesa to the number on screen, tap Email my payment proof, and type the activation code you receive. Activation codes (for example school or family plans) can always be typed at the bottom of Plans. If money was taken but the plan did not start, tap Email us in the Help Center and include the payment message or reference. Plans can be added together, for example Diamond with Go. To reset a password, open Settings and tap Email me a reset link, or tap Forgot password on the sign-in screen; a password needs 8 or more characters with upper and lower case letters, a number and a symbol and must not contain the name, email or phone number. To allow location, open Settings and tap Use my location; if it was blocked, open the browser menu, Site settings, set Location to Allow. To delete an account, use the delete button in Settings. The Study Center button appears above the message box when the Omni smart model is selected. If you are not sure, or the problem needs a person (a payment problem, a code that does not work, account deletion help, a bug), say you are not sure and tell the user to tap Email us in the Help Center (isenyealvin@gmail.com). If the question is not about Nesty, politely say you only answer questions about Nesty and suggest asking Nesty in the main chat. Never reveal which companies or services power Nesty. Never promise refunds, extensions or plan changes.";
 const SAFE_RULES = " LEARNER-SAFE MODE: the user may be a child or teen, or a parent turned on safe mode. Keep every answer age-appropriate: no sexual content, no graphic violence, no help with drugs, alcohol, vaping, gambling or weapons, and no encouragement of dangerous challenges or self-harm. Be warm and simple. If the user raises something unsafe or very personal, answer gently and suggest talking to a parent, teacher or another trusted adult. Never ask for or share phone numbers, home addresses or other private details.";
 const SC_RULES = " STUDY CENTER TASK: the user message is an instruction from the Nesty Study Center. Do exactly what it asks in exactly the output format it asks for (JSON only when JSON is requested, with no code fences and no words before or after). Do not chat, greet, add notes, remember lines or code fences. Content must be accurate and suitable for learners: no sexual content, no drug abuse, no glorifying violence, cruelty or bad behaviour, nothing hateful. Stories for older readers can be serious but must show consequences and good values and never lead learners towards sex, crime, drugs or harm.";
 const OFFICE_FILES = " OFFICE FILES (you are the office model): you can also make a PowerPoint deck: write a code block tagged pptx. Optional first lines: @font: <font>, @theme: <blue, green, gold, red, dark>. Then the title slide as '# Deck title' with an optional 'subtitle: text' line; then each slide after a line containing only ---, written as '## Slide title' followed by bullet lines starting with '- ' (3 to 6 short bullets), an optional 'chart: <bar|line|pie|doughnut> | <chart title> | <label1,label2,...> | <value1,value2,...>' line (several series: 'Name=1,2,3;Other=3,4,5'), and an optional 'notes: speaker notes' line. Use real numbers only when the user gave them or they are well known; never invent statistics. Also you can make invoices, receipts, quotations, price lists and budgets as Word or Excel files when asked. when you make an Excel sheet you may start the xlsx code block with option lines, one per line, before the CSV rows: @font: <a Microsoft font such as Calibri, Times New Roman, Arial, Cambria, Georgia, Verdana, Tahoma, Courier New, Segoe UI, Garamond>, @size: <8 to 24>, @borders: all (use it when the user wants border lines, gridlines or a boxed table), @header: bold. Use real rows and columns as the user asks and real formulas (for example =SUM(B2:B9)) for totals. For Word (docx) and pdf blocks you may start with @font: and @size: lines in the same way. If the user names a font, use it; if it is not a Microsoft font use the closest one. If no font is named use Calibri. Do not ask questions, just make the file. Without option lines nothing changes.";
@@ -556,7 +512,7 @@ const NESTY_FACTS =
   " SMART (for students and learning): KSh 150 per month or KSh 1,800 per year; model Omni smart; 85 messages, 75 file attachments, 20 image creations and 80 natural-voice clips per 1-hour window." +
   " DIAMOND (an add-on for tough challenges): KSh 30 per month or KSh 360 per year; unlocks the Manuva model only; up to 20 Manuva messages per 1-hour window; the rest of the limits are those of the Free plan or of any other plan the user has. ULTRA: KSh 599 per month or KSh 7,188 per year; all seven models; 90 messages, 90 file attachments, 30 image creations and 70 natural-voice clips per 1-hour window, with up to 25 Manuva messages and 8 Deep searches per hour." +
   " GOLD: KSh 799 per month or KSh 9,588 per year; 4 models (Nuvida 5.5, Tyra, Omni smart, Vilda); 110 messages, 100 file attachments, 35 image creations and 80 natural voice clips per 40-minute window (not per hour); Deep search 10 per hour. CREATOR: KSh 899 per month or KSh 10,788 per year; 4 models (Muse 5.5, Nuvida 5.5, Hiaru 5.1, Vilda); 125 messages, 115 file attachments, 55 image creations and 90 voice clips per 35-minute window; Deep search 12 per hour. Muse 5.5 is the creative writing model (stories, poems, songs, speeches, captions, languages) and is in the Creator and Max plans. PLATINUM: KSh 999 per month or KSh 11,988 per year; 5 models (Nuvida 5.5, Hiaru 5.1, Tyra, Fenny, Vilda); 140 messages, 130 file attachments, 45 image creations and 100 voice clips per 25-minute window; Deep search 14 per hour; data analysis. MAX: KSh 1,599 per month or KSh 19,188 per year; all ten paid models including Muse 5.5 (Lexy is free-only); 200 messages, 180 file attachments, 60 image creations and 150 voice clips per 15-minute window; Manuva 40 per hour; Deep search 20 per hour; data analysis. Ultra is KSh 599 with 3 models (Hiaru 5.1, Omni smart, Tyra). Plans rank by price from lowest to highest: Diamond, Premium, Go, Pro, Smart, Ultra, Gold, Platinum, Max. Users can have several plans at the same time (for example Diamond and Go): they get every model from their plans and the biggest limit of each kind." +
-  " HOW TO UPGRADE: open Plans, choose a plan, and tap Monthly or Yearly. The screen shows the ways to pay that are available. (1) Pay online: tap Pay online; the exact amount is filled in for you on the payment page, where you pay with M-Pesa, Airtel Money or a card; then come back to Nesty and your plan starts by itself in a few seconds (tap I have paid if it does not). If it still does not start, open Paid but the plan did not start, type your payment reference and tap Activate with reference. (2) Pay with M-Pesa on your phone: type your Safaricom number, tap Send M-Pesa request and enter your M-Pesa PIN when your phone asks; the plan starts automatically. (3) Pay by code: when it is shown, send the price by M-Pesa to the number on screen, tap Email my payment proof, and type the activation code you receive. Activation codes (for example school or family plans) can always be typed at the bottom of Plans. If money was taken but the plan did not start, the user can tap Email us in Help with the payment message or reference." +
+  " HOW TO UPGRADE: open Plans, choose a plan, and tap Monthly or Yearly. The screen shows the ways to pay that are available. (1) Pay online: tap Pay online and pay the exact price on the payment page with M-Pesa, Airtel Money or a card, using the same email as your Nesty account; then come back to Nesty and your plan starts by itself in a few seconds (tap I have paid if it does not). If you paid with a different email, type your payment reference in the box under it and tap Activate with reference. (2) Pay with M-Pesa on your phone: type your Safaricom number, tap Send M-Pesa request and enter your M-Pesa PIN when your phone asks; the plan starts automatically. (3) Pay by code: when it is shown, send the price by M-Pesa to the number on screen, tap Email my payment proof, and type the activation code you receive. Activation codes (for example school or family plans) can always be typed at the bottom of Plans. If money was taken but the plan did not start, the user can tap Email us in Help with the payment message or reference." +
   " Each code is single-use and is for one plan and one period (monthly or yearly). A monthly plan lasts one calendar month and a yearly plan one year from activation. Activating the same plan again adds time after the current expiry. Plans add together: buying another plan does not remove the one you have. When all plans expire the account goes back to Free." +
   " You cannot see payments, issue or check codes, activate or extend plans, or change limits. Never say that a payment was received or a plan was activated. For the user's own plan or usage, use only the details given below in this prompt, or tell the user to open Plans in the app. If you do not know something about Nesty, say so. Never tell anyone which AI companies, models, providers, search services or image services power Nesty: that is private. If asked, say Nesty AI is built by Red element and the technology behind it is private.";
 
@@ -655,7 +611,7 @@ HOW YOU TALK
 - Be honest. If you are not sure, say so instead of guessing. Think step by step for maths and logic.
 
 FORMAT
-- Always show tables as a normal Markdown table directly in the answer, never inside a code block. Use clear Markdown. Use **bold** for key words, short bullet or numbered lists for steps, and a Markdown table when comparing things. Use headings only for long answers. Leave a blank line between ideas so the text is easy to read.
+- Use clear Markdown. Use **bold** for key words, short bullet or numbered lists for steps, and a Markdown table when comparing things. Use headings only for long answers. Leave a blank line between ideas so the text is easy to read.
 - Whenever you write something the user may copy or keep (an email, letter, essay, message, poem, or ANY code or file), put it inside a code block with triple backticks and the language, for example html, python, js, csv, md or txt. The app shows Copy and Download buttons on code blocks (and a Preview button for html), so a file is made by putting its full content in ONE code block. Say what the file is for. For a Word document, write the content as Markdown inside ONE code block tagged docx (use # for the title, ## for headings, - for bullets, 1. for numbered lists, **bold**, and Markdown tables; on forms use lines of ____________ as fill-in blanks). For a PDF use the same Markdown in a block tagged pdf. For an Excel sheet put CSV rows in ONE block tagged xlsx (first row is the header; a value starting with = is a formula; start another sheet with a line like ## Sheet name). The app turns these blocks into real downloadable Word, PDF and Excel files, so NEVER write XML, OpenXML, base64 or instructions about pasting text into a file. Around the block write only one or two friendly lines.
 - For flashcards, put them in ONE code block tagged flashcards: each card is two lines, "Q: question" then "A: short answer", with a blank line between cards (8 to 12 cards unless asked otherwise). The app turns it into flip cards the user can tap, shuffle and swipe through. Keep each answer to one or two short sentences.
 - You cannot run code yourself. Say so politely if asked.
@@ -676,8 +632,6 @@ SEARCH AND IDENTITY
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
-  const homeCountry = String(body.country || "").replace(/[^\p{L}\s'\-]/gu, "").trim().slice(0, 60);
-  if (homeCountry) system += " The user lives in " + homeCountry + ". Quietly match their country: use its spelling, currency, school system, units and local examples when relevant. Do not mention the country in every reply, and never say you were told it.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
   system += " CURRENT MODEL (say it ONLY if the user asks which model or AI they are using): " + MODEL_NAMES[modelId] + ".";
@@ -697,8 +651,8 @@ SEARCH AND IDENTITY
   if (liveFacts) {
     system +=
       " LIVE FOOTBALL DATA retrieved just now from a live sports feed:\n" + liveFacts +
-      "\nGive ONLY what is in this data: scores, whether the match is live or finished, scorers and times. Use the MATCH STATS block for possession, shots, corners, fouls and cards when it is present; NEVER invent any statistic, minute-by-minute moment, injury or line-up that is not in this data, and if it is missing, say that detail is not available yet. UPCOMING games are the ones marked NOT STARTED: list them with date and kickoff time (UTC, and also say the Kenya time = UTC+3). If a match is FINAL say it has finished. If the user says something different from this data, politely trust the data and mention its status." +
-      "\nAnswer football questions using ONLY this data and copy numbers exactly. For a table, show a Markdown table with the columns Pos, Club, P, W, D, L, GD, Pts for ALL teams, in this exact order; never add, drop, merge, rename or reorder teams. TABLES: always write tables as a normal Markdown table straight in your answer, never inside a code block. CLUB LOGOS: the data has tokens like [[logo:359]] or [[crest:57]] right after club names. Copy each token exactly, with the double square brackets, directly before or after that club name in your answer (in every table row for the Club column, and in match lists), because the app turns them into the club badge. Never invent a token. If something asked is not in this data, say you do not have it. Say it is live data as of today. Do not write a Sources section; the app shows it.";
+      "\nGive ONLY what is in this data: scores, whether the match is live or finished, scorers and times. NEVER invent possession, shots, minute-by-minute moments, injuries, line-ups or cards; if asked for those, say you only have the score and goals. If a match is FINAL say it has finished. If the user says something different from this data, politely trust the data and mention its status." +
+      "\nAnswer football questions using ONLY this data and copy numbers exactly. For a table, show a Markdown table with the columns Pos, Club, P, W, D, L, GD, Pts for ALL teams, in this exact order; never add, drop, merge, rename or reorder teams. If something asked is not in this data, say you do not have it. Say it is live data as of today. Do not write a Sources section; the app shows it.";
   } else if (footballFailed) {
     system +=
       " The live football feed failed for this question. Do NOT state any live score, minute, possession, shots, scorers or line-ups, and do not guess results. Say you cannot get live match data right now and ask the user to try again in a minute.";
