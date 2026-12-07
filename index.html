@@ -706,8 +706,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V36";
+var VERSION = "V37";
 var VERSIONS = [
+  ["V37", "Pictures from the web now show inside Nesty's answer, and Nesty keeps talking below them."],
   ["V36", "Fixed a bug where Nesty sometimes answered with the words [Nesty showed pictures found on the web] instead of a real reply."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
   ["V34", "Pay for a plan online with M-Pesa, Airtel Money or a card. Your plan starts as soon as the payment is confirmed."],
@@ -2011,6 +2012,22 @@ function buildUser(m, i){
   return d;
 }
 
+function webPicsBlock(pics){
+  var box = document.createElement("div");
+  var pt = document.createElement("div"); pt.className = "gnote"; pt.textContent = "Pictures from the web";
+  box.appendChild(pt);
+  var grid = document.createElement("div"); grid.className = "pgrid";
+  pics.forEach(function(p){
+    var a = document.createElement("a"); a.className = "pcell"; a.href = p.url; a.target = "_blank"; a.rel = "noopener";
+    var im = document.createElement("img"); im.src = p.url; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.alt = p.title || "Picture";
+    im.onerror = function(){ a.style.display = "none"; };
+    var cap = document.createElement("span"); cap.textContent = p.host || "";
+    a.appendChild(im); a.appendChild(cap); grid.appendChild(a);
+  });
+  box.appendChild(grid);
+  return box;
+}
+
 function buildBot(m, isLast){
   var d = document.createElement("div");
   d.className = "msg bot";
@@ -2096,6 +2113,7 @@ function buildBot(m, isLast){
     return d;
   }
   var parts = m.content.split("```");
+  var picsDone = false;
   for(var i = 0; i < parts.length; i++){
     if(i % 2 === 1){
       var code = parts[i];
@@ -2176,12 +2194,28 @@ function buildBot(m, isLast){
     }else{
       var s = parts[i].replace(/^\n+|\n+$/g,"");
       if(!s) continue;
+      var restTxt = "";
+      if(m.webpics && m.webpics.length && !picsDone){
+        var cutAt = s.indexOf("\n\n");
+        if(cutAt > 0){ restTxt = s.slice(cutAt).replace(/^\n+/, ""); s = s.slice(0, cutAt); }
+      }
       var tx = document.createElement("div");
       tx.className = "txt";
       tx.innerHTML = mdToHtml(s);
       d.appendChild(tx);
+      if(m.webpics && m.webpics.length && !picsDone){
+        picsDone = true;
+        d.appendChild(webPicsBlock(m.webpics));
+        if(restTxt){
+          var tx2 = document.createElement("div");
+          tx2.className = "txt";
+          tx2.innerHTML = mdToHtml(restTxt);
+          d.appendChild(tx2);
+        }
+      }
     }
   }
+  if(m.webpics && m.webpics.length && !picsDone){ d.appendChild(webPicsBlock(m.webpics)); }
   var act = document.createElement("div");
   act.className = "actions";
   var cp = document.createElement("button");
@@ -2569,7 +2603,9 @@ function showPicsAfterReply(job){
     var t = setInterval(function(){
       if(loading) return;
       clearInterval(t);
-      messages.push({role:"assistant", content:"[Nesty showed pictures found on the web]", pics: imgs});
+      var lm = messages[messages.length - 1];
+      if(lm && lm.role === "assistant" && lm.content && !lm.pics && !lm.genImage){ lm.webpics = imgs; }
+      else{ messages.push({role:"assistant", content:"[Nesty showed pictures found on the web]", pics: imgs}); }
       renderAll(); saveChat();
     }, 400);
     setTimeout(function(){ clearInterval(t); }, 90000);
