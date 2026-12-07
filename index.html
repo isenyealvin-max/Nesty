@@ -706,8 +706,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V37";
+var VERSION = "V38";
 var VERSIONS = [
+  ["V38", "Say Show me followed by a person, place or thing and Nesty now finds real pictures for it. The messy picture text that sometimes showed in answers is gone."],
   ["V37", "Pictures from the web now show inside Nesty's answer, and Nesty keeps talking below them."],
   ["V36", "Fixed a bug where Nesty sometimes answered with the words [Nesty showed pictures found on the web] instead of a real reply."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
@@ -2012,6 +2013,10 @@ function buildUser(m, i){
   return d;
 }
 
+function noImgTags(s){
+  return String(s || "").replace(/<img\b[^>]*>/gi, "").replace(/<img\b[^>]*$/i, "");
+}
+
 function webPicsBlock(pics){
   var box = document.createElement("div");
   var pt = document.createElement("div"); pt.className = "gnote"; pt.textContent = "Pictures from the web";
@@ -2192,7 +2197,7 @@ function buildBot(m, isLast){
       wrap.appendChild(pre);
       d.appendChild(wrap);
     }else{
-      var s = parts[i].replace(/^\n+|\n+$/g,"");
+      var s = noImgTags(parts[i]).replace(/^\n+|\n+$/g,"");
       if(!s) continue;
       var restTxt = "";
       if(m.webpics && m.webpics.length && !picsDone){
@@ -2585,9 +2590,13 @@ var EDIT_RE = /\b(make|turn|change|add|remove|edit|convert|replace|put|give|tran
 var ASK_RE = /^\s*(what|who|where|when|why|how|is|are|does|do|describe|explain|tell|read|translate|summari[sz]e|solve|extract|identify|count|list)\b/i;
 var PIC_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|find|search( for)?|get|display|bring|let me see|i want to see|see)\s+(me\s+)?(some\s+|a few\s+|the\s+|an?\s+)?([\w'’.-]+\s+){0,6}?(pictures?|images?|photos?|pics?|logos?|picha)\b|\bwhat (does|do|did) .{2,70} look like\b|\bpicha za\b/i;
 var REAL_RE = /\b(current|latest|real|actual|official|original)\b/i, MAKE_RE = /\b(draw|design|cartoon|anime|illustration|sketch|paint|generate|imagine|logo for|poster for|for my)\b/i;
+var SHOW_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|let me see)\s+(me\s+)?(.{2,80}?)\s*[.!]?$/i;
+var NOSHOW_RE = /\b(how|why|what|when|where|which|who|whether|if|code|script|steps?|example|examples|answer|answers|solution|formula|difference|list|table|summary|weather|news|time|results?|proof|way|plan|schedule|timetable|calendar|invoice|receipt|exam|quiz|notes?|essay|report|map|directions|price|prices|joke|jokes|story|poem|song|recipe|idea|ideas|tip|tips|quote|quotes|riddle|fact|facts|more|again|something|anything|everything|all|my|your|our|mine|me|it|this|that|these|those)\b/i;
 function wantsWebPics(s){
   s = s || "";
   if(PIC_RE.test(s) && !/\b(create|generate|draw|design|make)\b/i.test(s)) return true;
+  var sm = SHOW_RE.exec(s);
+  if(sm && !NOSHOW_RE.test(sm[5]) && (!/[?]/.test(s) || !!sm[2]) && !/\b(create|generate|draw|design|make)\b/i.test(s)) return true;
   return IMG_RE.test(s) && REAL_RE.test(s) && !MAKE_RE.test(s) && /\b(pictures?|images?|photos?|pics?|logos?)\b/i.test(s);
 }
 async function fetchPics(text){
@@ -3405,7 +3414,7 @@ function liveHtml(t){
       var nl = p.indexOf("\n");
       h += '<div class="code"><pre>' + esc(nl > -1 && nl <= 15 ? p.slice(nl + 1) : p) + '</pre></div>';
     }else if(p.trim()){
-      h += '<div class="txt">' + mdToHtml(p.replace(/^\n+/, "")) + '</div>';
+      h += '<div class="txt">' + mdToHtml(noImgTags(p).replace(/^\n+/, "")) + '</div>';
     }
   });
   return h;
