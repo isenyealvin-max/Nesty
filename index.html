@@ -308,6 +308,19 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 .lpNav{display:flex;gap:10px;width:100%;max-width:440px}
 .lpBack{flex:0 0 auto;background:rgba(255,255,255,.6);color:#3a2a00;border:2px solid #3a2a00;border-radius:16px;padding:14px 20px;font-size:16px;font-weight:800}
 .lpNext{flex:1;background:linear-gradient(180deg,#4a3500,#241800);color:#ffd84d;border:0;border-radius:16px;padding:15px 20px;font-size:18px;font-weight:800;box-shadow:0 8px 18px rgba(60,40,0,.35)}
+/* ===== V39: ChatGPT-style message bar ===== */
+#bar{align-items:flex-end;gap:2px;background:var(--card);border:1px solid var(--border);border-radius:28px;padding:6px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+#bar .ibtn{width:40px;height:40px;border:0;background:transparent;color:var(--text);box-shadow:none}
+#bar .ibtn.on{background:#e53935;color:#fff}
+#bar .ibtn:first-child{font-size:30px;font-weight:300;line-height:1}
+#bar #box{background:transparent;border:0;border-radius:0;padding:10px 6px;line-height:20px;min-width:0}
+#bar #vm{background:#ffc400;color:#1a1a1a}
+#bar #send{background:var(--btn);color:var(--btnText);font-weight:bold}
+@supports selector(:has(*)){
+  #bar #send{display:none}
+  #bar:has(#box:not(:placeholder-shown)) #send,#inputWrap:has(#chip[style*="flex"]) #bar #send,#bar.busy #send{display:flex}
+  #bar:has(#box:not(:placeholder-shown)) #vm,#inputWrap:has(#chip[style*="flex"]) #bar #vm,#bar.busy #vm{display:none}
+}
 </style>
 <link rel="stylesheet" href="/skin.css">
 </head>
@@ -706,8 +719,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V38";
+var VERSION = "V39";
 var VERSIONS = [
+  ["V39", "The message bar now looks like ChatGPT: one rounded bar with plus, microphone, and a voice button that turns into the send arrow when you type."],
   ["V38", "Say Show me followed by a person, place or thing and Nesty now finds real pictures for it. The messy picture text that sometimes showed in answers is gone."],
   ["V37", "Pictures from the web now show inside Nesty's answer, and Nesty keeps talking below them."],
   ["V36", "Fixed a bug where Nesty sometimes answered with the words [Nesty showed pictures found on the web] instead of a real reply."],
@@ -2319,6 +2333,7 @@ function makeImageChecked(prompt){
 
 function setSendIcon(){
   $("send").innerHTML = loading ? "&#9632;" : "&#8593;";
+  $("bar").classList.toggle("busy", !!loading);
 }
 
 function useSuggestion(txt){
