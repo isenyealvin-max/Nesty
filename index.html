@@ -719,8 +719,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V39";
+var VERSION = "V40";
 var VERSIONS = [
+  ["V40", "Nesty now gives fuller, better organised answers with bold labels, and shows pictures by itself when you ask about a real person, place or thing."],
   ["V39", "The message bar now looks like ChatGPT: one rounded bar with plus, microphone, and a voice button that turns into the send arrow when you type."],
   ["V38", "Say Show me followed by a person, place or thing and Nesty now finds real pictures for it. The messy picture text that sometimes showed in answers is gone."],
   ["V37", "Pictures from the web now show inside Nesty's answer, and Nesty keeps talking below them."],
@@ -2473,6 +2474,7 @@ async function ask(){
   renderAll();
   var reply = null;
   var sources = [];
+  var picsTag = "";
   try{
     var jwt = await getJwt();
     var lu = messages[messages.length - 1];
@@ -2558,6 +2560,9 @@ async function ask(){
       return;
     }
     reply = data.reply || "Sorry, something went wrong.";
+    var pm = /\[\[\s*pics\s*:\s*([^\]]{2,80}?)\s*\]\]/i.exec(reply);
+    if(pm){ picsTag = pm[1]; }
+    reply = reply.replace(/\[\[\s*pics\s*:[^\]]*\]\]/gi, "").replace(/\n{3,}/g, "\n\n").trim();
     sources = data.sources || [];
     try{ if(window.nestyNotifyReply) nestyNotifyReply(reply); }catch(e){}
     if(!wasStream && reply.length < 6000) await typeOut(reply);
@@ -2591,6 +2596,10 @@ async function ask(){
   liveText = "";
   deepRunning = false;
   messages.push({role:"assistant", content:reply, sources:sources});
+  if(picsTag){
+    var lastUser = messages.filter(function(x){ return x.role === "user"; }).pop();
+    if(!(lastUser && wantsWebPics(lastUser.text))){ showPicsAfterReply(fetchPics(picsTag)); }
+  }
   renderAll();
   if(vmOn){ speak(reply, vmListen); } else if(speakOn || voiceTurn){ speak(reply); }
   voiceTurn = false;
