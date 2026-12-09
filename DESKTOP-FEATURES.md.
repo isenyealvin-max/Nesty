@@ -1,8 +1,16 @@
-# Nesty Linux Desktop Features
+# Nesty Linux Desktop
 
-- Dedicated desktop application window
-- Native desktop notifications
+## Core features
+- Dedicated desktop window
+- Native notifications
 - Keyboard shortcuts
-- File upload from the computer
-- Desktop file handling
+- File uploads and downloads
+- Save conversations locally
 - Offline access to saved conversations
+- Light and dark themes
+
+## Existing Nesty services
+- AI text chat
+- AI image generation
+- Web search
+- User accounts
