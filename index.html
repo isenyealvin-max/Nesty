@@ -308,6 +308,19 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
 .lpNav{display:flex;gap:10px;width:100%;max-width:440px}
 .lpBack{flex:0 0 auto;background:rgba(255,255,255,.6);color:#3a2a00;border:2px solid #3a2a00;border-radius:16px;padding:14px 20px;font-size:16px;font-weight:800}
 .lpNext{flex:1;background:linear-gradient(180deg,#4a3500,#241800);color:#ffd84d;border:0;border-radius:16px;padding:15px 20px;font-size:18px;font-weight:800;box-shadow:0 8px 18px rgba(60,40,0,.35)}
+/* ===== V39: ChatGPT-style message bar ===== */
+#bar{align-items:flex-end;gap:2px;background:var(--card);border:1px solid var(--border);border-radius:28px;padding:6px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+#bar .ibtn{width:40px;height:40px;border:0;background:transparent;color:var(--text);box-shadow:none}
+#bar .ibtn.on{background:#e53935;color:#fff}
+#bar .ibtn:first-child{font-size:30px;font-weight:300;line-height:1}
+#bar #box{background:transparent;border:0;border-radius:0;padding:10px 6px;line-height:20px;min-width:0}
+#bar #vm{background:#ffc400;color:#1a1a1a}
+#bar #send{background:var(--btn);color:var(--btnText);font-weight:bold}
+@supports selector(:has(*)){
+  #bar #send{display:none}
+  #bar:has(#box:not(:placeholder-shown)) #send,#inputWrap:has(#chip[style*="flex"]) #bar #send,#bar.busy #send{display:flex}
+  #bar:has(#box:not(:placeholder-shown)) #vm,#inputWrap:has(#chip[style*="flex"]) #bar #vm,#bar.busy #vm{display:none}
+}
 </style>
 <link rel="stylesheet" href="/skin.css">
 </head>
@@ -706,8 +719,13 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V35";
+var VERSION = "V40";
 var VERSIONS = [
+  ["V40", "Nesty now gives fuller, better organised answers with bold labels, and shows pictures by itself when you ask about a real person, place or thing."],
+  ["V39", "The message bar now looks like ChatGPT: one rounded bar with plus, microphone, and a voice button that turns into the send arrow when you type."],
+  ["V38", "Say Show me followed by a person, place or thing and Nesty now finds real pictures for it. The messy picture text that sometimes showed in answers is gone."],
+  ["V37", "Pictures from the web now show inside Nesty's answer, and Nesty keeps talking below them."],
+  ["V36", "Fixed a bug where Nesty sometimes answered with the words [Nesty showed pictures found on the web] instead of a real reply."],
   ["V35", "Paying is now simpler and clearer: pay online with M-Pesa, Airtel Money or a card, and your plan starts by itself. Help and Nesty explain every way to pay."],
   ["V34", "Pay for a plan online with M-Pesa, Airtel Money or a card. Your plan starts as soon as the payment is confirmed."],
   ["V33", "Ask Nesty to show you something and it finds real pictures from the web. Nesty now talks about the pictures it makes, shares helpful links, and the Install button is always there."],
@@ -1957,7 +1975,7 @@ function apiMessages(){
     if(messages[i].role === "user" && messages[i].image && messages[i].image.data){ keep[i] = true; n++; }
   }
   return messages.map(function(m, i){
-    if(m.role !== "user") return {role: m.role, content: m.content};
+    if(m.role !== "user") return m.pics ? null : {role: m.role, content: m.content};
     if(keep[i]){
       return {role: "user", content: [
         {type: "text", text: apiContent(m)},
@@ -1965,7 +1983,7 @@ function apiMessages(){
       ]};
     }
     return {role: "user", content: apiContent(m)};
-  });
+  }).filter(Boolean);
 }
 
 function buildUser(m, i){
@@ -2008,6 +2026,26 @@ function buildUser(m, i){
   });
   d.addEventListener("contextmenu", function(e){ e.preventDefault(); });
   return d;
+}
+
+function noImgTags(s){
+  return String(s || "").replace(/<img\b[^>]*>/gi, "").replace(/<img\b[^>]*$/i, "");
+}
+
+function webPicsBlock(pics){
+  var box = document.createElement("div");
+  var pt = document.createElement("div"); pt.className = "gnote"; pt.textContent = "Pictures from the web";
+  box.appendChild(pt);
+  var grid = document.createElement("div"); grid.className = "pgrid";
+  pics.forEach(function(p){
+    var a = document.createElement("a"); a.className = "pcell"; a.href = p.url; a.target = "_blank"; a.rel = "noopener";
+    var im = document.createElement("img"); im.src = p.url; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.alt = p.title || "Picture";
+    im.onerror = function(){ a.style.display = "none"; };
+    var cap = document.createElement("span"); cap.textContent = p.host || "";
+    a.appendChild(im); a.appendChild(cap); grid.appendChild(a);
+  });
+  box.appendChild(grid);
+  return box;
 }
 
 function buildBot(m, isLast){
@@ -2095,6 +2133,7 @@ function buildBot(m, isLast){
     return d;
   }
   var parts = m.content.split("```");
+  var picsDone = false;
   for(var i = 0; i < parts.length; i++){
     if(i % 2 === 1){
       var code = parts[i];
@@ -2173,14 +2212,30 @@ function buildBot(m, isLast){
       wrap.appendChild(pre);
       d.appendChild(wrap);
     }else{
-      var s = parts[i].replace(/^\n+|\n+$/g,"");
+      var s = noImgTags(parts[i]).replace(/^\n+|\n+$/g,"");
       if(!s) continue;
+      var restTxt = "";
+      if(m.webpics && m.webpics.length && !picsDone){
+        var cutAt = s.indexOf("\n\n");
+        if(cutAt > 0){ restTxt = s.slice(cutAt).replace(/^\n+/, ""); s = s.slice(0, cutAt); }
+      }
       var tx = document.createElement("div");
       tx.className = "txt";
       tx.innerHTML = mdToHtml(s);
       d.appendChild(tx);
+      if(m.webpics && m.webpics.length && !picsDone){
+        picsDone = true;
+        d.appendChild(webPicsBlock(m.webpics));
+        if(restTxt){
+          var tx2 = document.createElement("div");
+          tx2.className = "txt";
+          tx2.innerHTML = mdToHtml(restTxt);
+          d.appendChild(tx2);
+        }
+      }
     }
   }
+  if(m.webpics && m.webpics.length && !picsDone){ d.appendChild(webPicsBlock(m.webpics)); }
   var act = document.createElement("div");
   act.className = "actions";
   var cp = document.createElement("button");
@@ -2279,6 +2334,7 @@ function makeImageChecked(prompt){
 
 function setSendIcon(){
   $("send").innerHTML = loading ? "&#9632;" : "&#8593;";
+  $("bar").classList.toggle("busy", !!loading);
 }
 
 function useSuggestion(txt){
@@ -2418,6 +2474,7 @@ async function ask(){
   renderAll();
   var reply = null;
   var sources = [];
+  var picsTag = "";
   try{
     var jwt = await getJwt();
     var lu = messages[messages.length - 1];
@@ -2503,6 +2560,9 @@ async function ask(){
       return;
     }
     reply = data.reply || "Sorry, something went wrong.";
+    var pm = /\[\[\s*pics\s*:\s*([^\]]{2,80}?)\s*\]\]/i.exec(reply);
+    if(pm){ picsTag = pm[1]; }
+    reply = reply.replace(/\[\[\s*pics\s*:[^\]]*\]\]/gi, "").replace(/\n{3,}/g, "\n\n").trim();
     sources = data.sources || [];
     try{ if(window.nestyNotifyReply) nestyNotifyReply(reply); }catch(e){}
     if(!wasStream && reply.length < 6000) await typeOut(reply);
@@ -2536,6 +2596,10 @@ async function ask(){
   liveText = "";
   deepRunning = false;
   messages.push({role:"assistant", content:reply, sources:sources});
+  if(picsTag){
+    var lastUser = messages.filter(function(x){ return x.role === "user"; }).pop();
+    if(!(lastUser && wantsWebPics(lastUser.text))){ showPicsAfterReply(fetchPics(picsTag)); }
+  }
   renderAll();
   if(vmOn){ speak(reply, vmListen); } else if(speakOn || voiceTurn){ speak(reply); }
   voiceTurn = false;
@@ -2550,9 +2614,13 @@ var EDIT_RE = /\b(make|turn|change|add|remove|edit|convert|replace|put|give|tran
 var ASK_RE = /^\s*(what|who|where|when|why|how|is|are|does|do|describe|explain|tell|read|translate|summari[sz]e|solve|extract|identify|count|list)\b/i;
 var PIC_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|find|search( for)?|get|display|bring|let me see|i want to see|see)\s+(me\s+)?(some\s+|a few\s+|the\s+|an?\s+)?([\w'’.-]+\s+){0,6}?(pictures?|images?|photos?|pics?|logos?|picha)\b|\bwhat (does|do|did) .{2,70} look like\b|\bpicha za\b/i;
 var REAL_RE = /\b(current|latest|real|actual|official|original)\b/i, MAKE_RE = /\b(draw|design|cartoon|anime|illustration|sketch|paint|generate|imagine|logo for|poster for|for my)\b/i;
+var SHOW_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|let me see)\s+(me\s+)?(.{2,80}?)\s*[.!]?$/i;
+var NOSHOW_RE = /\b(how|why|what|when|where|which|who|whether|if|code|script|steps?|example|examples|answer|answers|solution|formula|difference|list|table|summary|weather|news|time|results?|proof|way|plan|schedule|timetable|calendar|invoice|receipt|exam|quiz|notes?|essay|report|map|directions|price|prices|joke|jokes|story|poem|song|recipe|idea|ideas|tip|tips|quote|quotes|riddle|fact|facts|more|again|something|anything|everything|all|my|your|our|mine|me|it|this|that|these|those)\b/i;
 function wantsWebPics(s){
   s = s || "";
   if(PIC_RE.test(s) && !/\b(create|generate|draw|design|make)\b/i.test(s)) return true;
+  var sm = SHOW_RE.exec(s);
+  if(sm && !NOSHOW_RE.test(sm[5]) && (!/[?]/.test(s) || !!sm[2]) && !/\b(create|generate|draw|design|make)\b/i.test(s)) return true;
   return IMG_RE.test(s) && REAL_RE.test(s) && !MAKE_RE.test(s) && /\b(pictures?|images?|photos?|pics?|logos?)\b/i.test(s);
 }
 async function fetchPics(text){
@@ -2568,7 +2636,9 @@ function showPicsAfterReply(job){
     var t = setInterval(function(){
       if(loading) return;
       clearInterval(t);
-      messages.push({role:"assistant", content:"[Nesty showed pictures found on the web]", pics: imgs});
+      var lm = messages[messages.length - 1];
+      if(lm && lm.role === "assistant" && lm.content && !lm.pics && !lm.genImage){ lm.webpics = imgs; }
+      else{ messages.push({role:"assistant", content:"[Nesty showed pictures found on the web]", pics: imgs}); }
       renderAll(); saveChat();
     }, 400);
     setTimeout(function(){ clearInterval(t); }, 90000);
@@ -3368,7 +3438,7 @@ function liveHtml(t){
       var nl = p.indexOf("\n");
       h += '<div class="code"><pre>' + esc(nl > -1 && nl <= 15 ? p.slice(nl + 1) : p) + '</pre></div>';
     }else if(p.trim()){
-      h += '<div class="txt">' + mdToHtml(p.replace(/^\n+/, "")) + '</div>';
+      h += '<div class="txt">' + mdToHtml(noImgTags(p).replace(/^\n+/, "")) + '</div>';
     }
   });
   return h;
