@@ -751,8 +751,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V42";
+var VERSION = "V43";
 var VERSIONS = [
+  ["V43", "Charts are more reliable: Nesty can now read chart data written in different styles, and it no longer shows web pictures when you ask for a chart."],
   ["V42", "Nesty can now draw charts and graphs (bar, line and pie), and fits tablets, laptops and desktops."],
   ["V41", "Nesty now uses more and different emojis, and greets you in different ways instead of always saying Hey."],
   ["V40", "Nesty now gives fuller, better organised answers with bold labels, and shows pictures by itself when you ask about a real person, place or thing."],
@@ -2064,7 +2065,7 @@ function buildUser(m, i){
 
 /* ---------- Charts (drawn from a chart code block, no library) ---------- */
 var CHART_COLORS = ["#d99a00","#2563eb","#16a34a","#e11d48","#7c3aed","#0891b2","#ea580c","#64748b"];
-function chNum(v){ var n = Number(v); return isFinite(n) ? n : 0; }
+function chNum(v){ var n = Number(typeof v === "string" ? v.replace(/[\s,]/g, "") : v); return isFinite(n) ? n : 0; }
 function chFmt(n){
   var a = Math.abs(n);
   if(a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
@@ -2084,9 +2085,36 @@ function chScale(min, max){
   for(var v = lo; v <= hi + st / 1000; v += st){ t.push(Math.round(v / st) * st); }
   return {lo: lo, hi: hi, ticks: t};
 }
+function chLoose(src){
+  var o = {series: []}, cur = null;
+  var unq = function(v){ return String(v).trim().replace(/^["']|["']$/g, ""); };
+  src.split("\n").forEach(function(line){
+    var m = /^\s*(-\s*)?([A-Za-z_]+)\s*:\s*(.*)$/.exec(line);
+    if(!m) return;
+    var dash = !!m[1], k = m[2].toLowerCase(), v = m[3].trim();
+    if(k === "series" && !v) return;
+    if(k === "name" && dash){ cur = {name: unq(v), values: []}; o.series.push(cur); return; }
+    if(v.charAt(0) === "["){
+      var arr = null;
+      try{ arr = JSON.parse(v.replace(/'/g, '"').replace(/,\s*\]/g, "]")); }catch(e){}
+      if(!arr) return;
+      if(k === "labels" || k === "categories") o.labels = arr;
+      else if(k === "values" || k === "data"){ if(cur) cur.values = arr; else o.values = arr; }
+      return;
+    }
+    if(k === "name" && cur){ cur.name = unq(v); return; }
+    if(k === "type" || k === "title") o[k] = unq(v);
+  });
+  if(!o.series.length) delete o.series;
+  return o;
+}
+function chRead(src){
+  try{ return JSON.parse(src); }catch(e){}
+  try{ return JSON.parse(String(src).replace(/,\s*([\]}])/g, "$1")); }catch(e2){}
+  return chLoose(String(src));
+}
 function chParse(src){
-  var o;
-  try{ o = JSON.parse(src); }catch(e){ return null; }
+  var o = chRead(src);
   if(!o || typeof o !== "object") return null;
   var labels = (o.labels || o.categories || []).map(function(x){ return String(x); }).slice(0, 24);
   var series = o.series || (o.values ? [{name: "", data: o.values}] : (o.data ? [{name: "", data: o.data}] : null));
@@ -2867,7 +2895,7 @@ var ASK_RE = /^\s*(what|who|where|when|why|how|is|are|does|do|describe|explain|t
 var PIC_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|find|search( for)?|get|display|bring|let me see|i want to see|see)\s+(me\s+)?(some\s+|a few\s+|the\s+|an?\s+)?([\w'’.-]+\s+){0,6}?(pictures?|images?|photos?|pics?|logos?|picha)\b|\bwhat (does|do|did) .{2,70} look like\b|\bpicha za\b/i;
 var REAL_RE = /\b(current|latest|real|actual|official|original)\b/i, MAKE_RE = /\b(draw|design|cartoon|anime|illustration|sketch|paint|generate|imagine|logo for|poster for|for my)\b/i;
 var SHOW_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|let me see)\s+(me\s+)?(.{2,80}?)\s*[.!]?$/i;
-var NOSHOW_RE = /\b(how|why|what|when|where|which|who|whether|if|code|script|steps?|example|examples|answer|answers|solution|formula|difference|list|table|summary|weather|news|time|results?|proof|way|plan|schedule|timetable|calendar|invoice|receipt|exam|quiz|notes?|essay|report|map|directions|price|prices|joke|jokes|story|poem|song|recipe|idea|ideas|tip|tips|quote|quotes|riddle|fact|facts|more|again|something|anything|everything|all|my|your|our|mine|me|it|this|that|these|those)\b/i;
+var NOSHOW_RE = /\b(how|why|what|when|where|which|who|whether|if|code|script|steps?|example|examples|answer|answers|solution|formula|difference|list|table|summary|weather|news|time|results?|proof|way|plan|schedule|timetable|calendar|invoice|receipt|exam|quiz|notes?|essay|report|map|directions|price|prices|joke|jokes|story|poem|song|recipe|idea|ideas|tip|tips|quote|quotes|riddle|fact|facts|chart|charts|graph|graphs|diagram|ranking|rankings|rank|ranked|tier|compare|comparison|data|stats|statistics|more|again|something|anything|everything|all|my|your|our|mine|me|it|this|that|these|those)\b/i;
 function wantsWebPics(s){
   s = s || "";
   if(PIC_RE.test(s) && !/\b(create|generate|draw|design|make)\b/i.test(s)) return true;
