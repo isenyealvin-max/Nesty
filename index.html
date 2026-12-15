@@ -321,6 +321,38 @@ header .hbtn{margin:0;padding:7px 10px;font-size:13px;white-space:nowrap}
   #bar:has(#box:not(:placeholder-shown)) #send,#inputWrap:has(#chip[style*="flex"]) #bar #send,#bar.busy #send{display:flex}
   #bar:has(#box:not(:placeholder-shown)) #vm,#inputWrap:has(#chip[style*="flex"]) #bar #vm,#bar.busy #vm{display:none}
 }
+/* ===== V42: charts, and tablet / laptop / desktop layout ===== */
+.chartbox{border:1px solid var(--border);border-radius:14px;background:var(--card);padding:6px 4px 8px;margin:10px 0;max-width:520px;width:100%}
+.chartbox svg{display:block;width:100%;height:auto}
+.chartbox .bg{fill:transparent}
+.chartbox .tx{fill:var(--text)}
+.chartbox .mt{fill:var(--muted)}
+.chartbox .gl{stroke:var(--border);stroke-dasharray:3 4}
+.chartbox .ax{stroke:var(--muted)}
+.chartbox .hole{fill:var(--card)}
+.chartbox .actions{padding:0 8px}
+@media (min-width:768px){
+  header{padding:12px 24px}
+  #chat{max-width:860px;padding:22px 28px}
+  #inputWrap{max-width:860px;padding:8px 28px 20px}
+  .msg{font-size:17px}
+  .user{max-width:75%}
+  #welcome{margin-top:16vh}
+  .pgrid{grid-template-columns:repeat(3,1fr);max-width:640px}
+  .gimg{width:520px}
+  #settings .in,#plans .in{max-width:680px}
+  #srcSheet,#prev,#fbSheet,#modelSheet{align-items:center}
+  .sheet,.prevIn,#modelSheet .box{border-radius:18px;max-width:600px}
+}
+@media (min-width:1100px){
+  #app[style*="flex"] ~ #side{transform:none;transition:none;width:300px;max-width:300px;z-index:20}
+  #app[style*="flex"]{margin-left:300px}
+  #overlay{display:none !important}
+  header > div:first-child > .hbtn:first-child{display:none}
+  #chat{max-width:920px}
+  #inputWrap{max-width:920px}
+  #toast,#tip{left:calc(50% + 150px)}
+}
 </style>
 <link rel="stylesheet" href="/skin.css">
 </head>
@@ -719,8 +751,10 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V40";
+var VERSION = "V42";
 var VERSIONS = [
+  ["V42", "Nesty can now draw charts and graphs (bar, line and pie), and fits tablets, laptops and desktops."],
+  ["V41", "Nesty now uses more and different emojis, and greets you in different ways instead of always saying Hey."],
   ["V40", "Nesty now gives fuller, better organised answers with bold labels, and shows pictures by itself when you ask about a real person, place or thing."],
   ["V39", "The message bar now looks like ChatGPT: one rounded bar with plus, microphone, and a voice button that turns into the send arrow when you type."],
   ["V38", "Say Show me followed by a person, place or thing and Nesty now finds real pictures for it. The messy picture text that sometimes showed in answers is gone."],
@@ -2028,6 +2062,220 @@ function buildUser(m, i){
   return d;
 }
 
+/* ---------- Charts (drawn from a chart code block, no library) ---------- */
+var CHART_COLORS = ["#d99a00","#2563eb","#16a34a","#e11d48","#7c3aed","#0891b2","#ea580c","#64748b"];
+function chNum(v){ var n = Number(v); return isFinite(n) ? n : 0; }
+function chFmt(n){
+  var a = Math.abs(n);
+  if(a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
+  if(a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+  if(a >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(Math.round(n * 100) / 100);
+}
+function chCut(s, n){ s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "\u2026" : s; }
+function chScale(min, max){
+  var lo = Math.min(0, min), hi = Math.max(0, max);
+  if(hi === lo) hi = lo + 1;
+  var raw = (hi - lo) / 4, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p;
+  var st = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  lo = Math.floor(lo / st + 1e-9) * st;
+  hi = Math.ceil(hi / st - 1e-9) * st;
+  var t = [];
+  for(var v = lo; v <= hi + st / 1000; v += st){ t.push(Math.round(v / st) * st); }
+  return {lo: lo, hi: hi, ticks: t};
+}
+function chParse(src){
+  var o;
+  try{ o = JSON.parse(src); }catch(e){ return null; }
+  if(!o || typeof o !== "object") return null;
+  var labels = (o.labels || o.categories || []).map(function(x){ return String(x); }).slice(0, 24);
+  var series = o.series || (o.values ? [{name: "", data: o.values}] : (o.data ? [{name: "", data: o.data}] : null));
+  if(!o.title && o.name) o.title = o.name;
+  if(!series || !series.length || !labels.length) return null;
+  if(typeof series[0] === "number") series = [{name: "", data: series}];
+  series = series.slice(0, 6).map(function(s){
+    var arr = (s && (s.data || s.values)) || [];
+    var d = [];
+    for(var i = 0; i < labels.length; i++){ d.push(chNum(arr[i])); }
+    return {name: String((s && s.name) || ""), data: d};
+  });
+  var type = String(o.type || "bar").toLowerCase();
+  if(type === "column") type = "bar";
+  if(type === "horizontal" || type === "barh") type = "hbar";
+  if(type === "doughnut") type = "donut";
+  if(["bar", "hbar", "line", "pie", "donut"].indexOf(type) < 0) type = "bar";
+  return {type: type, title: String(o.title || ""), labels: labels, series: series};
+}
+function chLegend(items, y){
+  var x = 12, row = 0, out = "";
+  items.forEach(function(it){
+    var w = 24 + String(it.name).length * 6.4;
+    if(x + w > 348 && x > 12){ x = 12; row++; }
+    var cy = y + row * 18;
+    out += '<circle cx="' + (x + 5) + '" cy="' + (cy + 6) + '" r="4.5" fill="' + it.color + '"/>' +
+           '<text class="tx" x="' + (x + 15) + '" y="' + (cy + 10) + '" font-size="11.5">' + esc(it.name) + '</text>';
+    x += w;
+  });
+  return {svg: out, h: (row + 1) * 18 + 6};
+}
+function nestyChartSvg(sp){
+  var W = 360, n = sp.labels.length, sc = sp.series.length, out = "", H = 0;
+  var top = sp.title ? 38 : 14;
+  var title = sp.title ? '<text class="tx" x="14" y="24" font-size="15" font-weight="700">' + esc(chCut(sp.title, 44)) + '</text>' : "";
+  var seriesItems = sp.series.map(function(s, i){ return {name: s.name || ("Series " + (i + 1)), color: CHART_COLORS[i % CHART_COLORS.length]}; });
+  if(sp.type === "pie" || sp.type === "donut"){
+    var vals = sp.series[0].data.map(function(v){ return Math.max(0, v); });
+    var total = vals.reduce(function(a, b){ return a + b; }, 0);
+    if(total <= 0) return null;
+    var cx = 180, R = 86, cy = top + R + 6, r0 = sp.type === "donut" ? R * 0.56 : 0;
+    var pt = function(a, rad){ return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]; };
+    var ang = -Math.PI / 2, items = [], nz = vals.filter(function(v){ return v > 0; }).length;
+    vals.forEach(function(v, i){
+      var color = CHART_COLORS[i % CHART_COLORS.length], pct = v / total * 100;
+      items.push({name: chCut(sp.labels[i], 16) + " \u00b7 " + (pct >= 10 ? Math.round(pct) : Math.round(pct * 10) / 10) + "%", color: color});
+      if(v <= 0) return;
+      var a2 = ang + v / total * Math.PI * 2;
+      if(nz === 1){
+        out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="' + color + '"/>';
+        if(r0) out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r0 + '" class="hole"/>';
+      }else{
+        var big = (a2 - ang) > Math.PI ? 1 : 0, p1 = pt(ang, R), p2 = pt(a2, R);
+        if(r0){
+          var q1 = pt(ang, r0), q2 = pt(a2, r0);
+          out += '<path d="M' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2) + ' A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p2[0].toFixed(2) + ' ' + p2[1].toFixed(2) +
+                 ' L' + q2[0].toFixed(2) + ' ' + q2[1].toFixed(2) + ' A' + r0 + ' ' + r0 + ' 0 ' + big + ' 0 ' + q1[0].toFixed(2) + ' ' + q1[1].toFixed(2) + ' Z" fill="' + color + '" class="slice"/>';
+        }else{
+          out += '<path d="M' + cx + ' ' + cy + ' L' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2) + ' A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p2[0].toFixed(2) + ' ' + p2[1].toFixed(2) + ' Z" fill="' + color + '" class="slice"/>';
+        }
+      }
+      if(pct >= 7){
+        var mid = (ang + a2) / 2, lp = pt(mid, r0 ? (R + r0) / 2 : R * 0.64);
+        out += '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">' + Math.round(pct) + '%</text>';
+      }
+      ang = a2;
+    });
+    if(r0){
+      out += '<text class="tx" x="' + cx + '" y="' + (cy - 1) + '" text-anchor="middle" font-size="16" font-weight="700">' + esc(chFmt(total)) + '</text>' +
+             '<text class="mt" x="' + cx + '" y="' + (cy + 15) + '" text-anchor="middle" font-size="11">Total</text>';
+    }
+    var lg = chLegend(items, cy + R + 16);
+    out += lg.svg;
+    H = cy + R + 16 + lg.h + 8;
+  }else if(sp.type === "hbar"){
+    var all = []; sp.series.forEach(function(s){ all = all.concat(s.data); });
+    var s2 = chScale(Math.min.apply(null, all), Math.max.apply(null, all));
+    var mL = 110, mR = 40, plotW = W - mL - mR, bh = sc > 1 ? 12 : 18, gh = sc * bh + (sc - 1) * 2 + 14;
+    var xv = function(v){ return mL + plotW * (v - s2.lo) / (s2.hi - s2.lo); };
+    var plotH = n * gh;
+    s2.ticks.forEach(function(t){
+      out += '<line class="gl" x1="' + xv(t).toFixed(1) + '" x2="' + xv(t).toFixed(1) + '" y1="' + top + '" y2="' + (top + plotH) + '"/>' +
+             '<text class="mt" x="' + xv(t).toFixed(1) + '" y="' + (top + plotH + 15) + '" text-anchor="middle" font-size="11">' + esc(chFmt(t)) + '</text>';
+    });
+    out += '<line class="ax" x1="' + xv(0).toFixed(1) + '" x2="' + xv(0).toFixed(1) + '" y1="' + top + '" y2="' + (top + plotH) + '"/>';
+    sp.labels.forEach(function(lb, i){
+      var gy = top + i * gh + 7;
+      out += '<text class="tx" x="' + (mL - 8) + '" y="' + (gy + (sc * bh) / 2 + 4).toFixed(1) + '" text-anchor="end" font-size="11.5">' + esc(chCut(lb, 14)) + '</text>';
+      sp.series.forEach(function(s, j){
+        var v = s.data[i], x0 = xv(0), x1 = xv(v), by = gy + j * (bh + 2);
+        out += '<rect x="' + Math.min(x0, x1).toFixed(1) + '" y="' + by + '" width="' + Math.max(1, Math.abs(x1 - x0)).toFixed(1) + '" height="' + bh + '" rx="3" fill="' + CHART_COLORS[j % CHART_COLORS.length] + '"/>';
+        if(n * sc <= 16){
+          out += '<text class="tx" x="' + (v >= 0 ? x1 + 4 : x1 - 4).toFixed(1) + '" y="' + (by + bh - 3) + '" text-anchor="' + (v >= 0 ? "start" : "end") + '" font-size="11" font-weight="700">' + esc(chFmt(v)) + '</text>';
+        }
+      });
+    });
+    var h1 = top + plotH + 24, lg2 = sc > 1 ? chLegend(seriesItems, h1) : {svg: "", h: 0};
+    out += lg2.svg;
+    H = h1 + lg2.h + 6;
+  }else{
+    var all2 = []; sp.series.forEach(function(s){ all2 = all2.concat(s.data); });
+    var sc2 = chScale(Math.min.apply(null, all2), Math.max.apply(null, all2));
+    var mL2 = 46, mR2 = 14, plotH2 = 190, plotW2 = W - mL2 - mR2, gw = plotW2 / n;
+    var longest = Math.max.apply(null, sp.labels.map(function(l){ return l.length; }));
+    var rot = n > 6 || longest > 8, mB = rot ? 62 : 28;
+    var yv = function(v){ return top + plotH2 * (1 - (v - sc2.lo) / (sc2.hi - sc2.lo)); };
+    sc2.ticks.forEach(function(t){
+      out += '<line class="gl" x1="' + mL2 + '" x2="' + (W - mR2) + '" y1="' + yv(t).toFixed(1) + '" y2="' + yv(t).toFixed(1) + '"/>' +
+             '<text class="mt" x="' + (mL2 - 6) + '" y="' + (yv(t) + 4).toFixed(1) + '" text-anchor="end" font-size="11">' + esc(chFmt(t)) + '</text>';
+    });
+    out += '<line class="ax" x1="' + mL2 + '" x2="' + (W - mR2) + '" y1="' + yv(0).toFixed(1) + '" y2="' + yv(0).toFixed(1) + '"/>';
+    var showVals = (n * sc <= 14);
+    if(sp.type === "line"){
+      sp.series.forEach(function(s, j){
+        var color = CHART_COLORS[j % CHART_COLORS.length], pts = s.data.map(function(v, i){ return [mL2 + gw * (i + 0.5), yv(v)]; });
+        var line = pts.map(function(p){ return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+        if(sc === 1){ out += '<polygon points="' + pts[0][0].toFixed(1) + "," + yv(0).toFixed(1) + " " + line + " " + pts[pts.length - 1][0].toFixed(1) + "," + yv(0).toFixed(1) + '" fill="' + color + '" opacity="0.13"/>'; }
+        out += '<polyline points="' + line + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+        pts.forEach(function(p, i){
+          out += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.6" fill="' + color + '"/>';
+          if(sc === 1 && showVals){ out += '<text class="tx" x="' + p[0].toFixed(1) + '" y="' + (p[1] - 8).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700">' + esc(chFmt(s.data[i])) + '</text>'; }
+        });
+      });
+    }else{
+      var bw = Math.min(46, gw * 0.74 / sc);
+      sp.labels.forEach(function(lb, i){
+        var gx = mL2 + i * gw + gw / 2 - (sc * bw + (sc - 1) * 3) / 2;
+        sp.series.forEach(function(s, j){
+          var v = s.data[i], y0 = yv(0), y1 = yv(v), bx = gx + j * (bw + 3);
+          out += '<rect x="' + bx.toFixed(1) + '" y="' + Math.min(y0, y1).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y1 - y0)).toFixed(1) + '" rx="3" fill="' + CHART_COLORS[j % CHART_COLORS.length] + '"/>';
+          if(showVals){ out += '<text class="tx" x="' + (bx + bw / 2).toFixed(1) + '" y="' + (v >= 0 ? y1 - 5 : y1 + 13).toFixed(1) + '" text-anchor="middle" font-size="' + (sc > 1 ? 10 : 11.5) + '" font-weight="700">' + esc(chFmt(v)) + '</text>'; }
+        });
+      });
+    }
+    sp.labels.forEach(function(lb, i){
+      var x = mL2 + gw * (i + 0.5), y = top + plotH2 + 16;
+      if(rot){ out += '<text class="tx" transform="rotate(-35 ' + (x + 4).toFixed(1) + ' ' + y + ')" x="' + (x + 4).toFixed(1) + '" y="' + y + '" text-anchor="end" font-size="11.5">' + esc(chCut(lb, 11)) + '</text>'; }
+      else{ out += '<text class="tx" x="' + x.toFixed(1) + '" y="' + y + '" text-anchor="middle" font-size="11.5">' + esc(chCut(lb, 11)) + '</text>'; }
+    });
+    var h2 = top + plotH2 + mB, lg3 = sc > 1 ? chLegend(seriesItems, h2) : {svg: "", h: 0};
+    out += lg3.svg;
+    H = h2 + lg3.h + 6;
+  }
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" role="img" aria-label="' + esc(sp.title || "Chart") + '">' +
+         '<rect class="bg" width="' + W + '" height="' + H + '"/>' + title + out + '</svg>';
+}
+function saveChartPng(box){
+  try{
+    var svg = box.querySelector("svg"), cl = svg.cloneNode(true);
+    var cs = function(sel, prop){ var el = box.querySelector(sel); return el ? getComputedStyle(el)[prop] : ""; };
+    var st = document.createElementNS("http://www.w3.org/2000/svg", "style");
+    st.textContent = ".tx{fill:" + cs(".tx", "fill") + "}.mt{fill:" + cs(".mt", "fill") + "}.gl{stroke:" + cs(".gl", "stroke") + ";stroke-dasharray:3 4}.ax{stroke:" + cs(".ax", "stroke") + "}.bg{fill:" + getComputedStyle(box).backgroundColor + "}.hole{fill:" + getComputedStyle(box).backgroundColor + "}";
+    cl.insertBefore(st, cl.firstChild);
+    var vb = svg.viewBox.baseVal, w = vb.width, h = vb.height, k = 3;
+    cl.setAttribute("width", w); cl.setAttribute("height", h);
+    var img = new Image();
+    img.onload = function(){
+      var c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function(b){
+        var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "nesty-chart.png";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+      }, "image/png");
+    };
+    img.onerror = function(){ toast("Could not save the chart."); };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(cl));
+  }catch(e){ toast("Could not save the chart."); }
+}
+function chartBlock(src){
+  var sp = chParse(src);
+  if(!sp) return null;
+  var svg = nestyChartSvg(sp);
+  if(!svg) return null;
+  var box = document.createElement("div");
+  box.className = "chartbox";
+  box.dir = "ltr";
+  box.innerHTML = svg;
+  var act = document.createElement("div");
+  act.className = "actions";
+  var sv = document.createElement("button");
+  sv.className = "cpbtn";
+  sv.textContent = L("download");
+  sv.onclick = function(){ saveChartPng(box); };
+  act.appendChild(sv);
+  box.appendChild(act);
+  return box;
+}
+
 function noImgTags(s){
   return String(s || "").replace(/<img\b[^>]*>/gi, "").replace(/<img\b[^>]*$/i, "");
 }
@@ -2144,6 +2392,10 @@ function buildBot(m, isLast){
         code = code.slice(nl + 1);
       }
       code = code.replace(/\n+$/,"");
+      if(lang === "chart"){
+        var cbx = chartBlock(code);
+        if(cbx){ d.appendChild(cbx); continue; }
+      }
       var wrap = document.createElement("div");
       wrap.className = "code";
       var bar = document.createElement("div");
@@ -3434,7 +3686,9 @@ function liveHtml(t){
   t = liveHtmlText(t);
   var parts = t.split("```"), h = "";
   parts.forEach(function(p, i){
-    if(i % 2 === 1){
+    if(i % 2 === 1 && /^chart\b/i.test(p)){
+      h += '<div class="gnote">Drawing the chart\u2026</div>';
+    }else if(i % 2 === 1){
       var nl = p.indexOf("\n");
       h += '<div class="code"><pre>' + esc(nl > -1 && nl <= 15 ? p.slice(nl + 1) : p) + '</pre></div>';
     }else if(p.trim()){
