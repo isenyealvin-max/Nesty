@@ -32,7 +32,7 @@ function winOf(lim) { return ((lim && lim.win) || 60) * 60 * 1000; }
 const TTS_LIMITS = {}; // natural voice clips per hour, taken from the plans above
 Object.keys(PLANS).forEach(function (k) { TTS_LIMITS[k] = PLANS[k].tts; });
 const RANK = { free: 0, diamond: 0.5, premium: 1, go: 2, pro: 3, learnover: 4, ultra: 5, gold: 6, creator: 6.5, platinum: 7, max: 8 }; // by price (only used to name the top plan)
-const PRICES = {
+const PRICES_FULL = {
   diamond: { monthly: 30, yearly: 360 },
   premium: { monthly: 50, yearly: 600 },
   go: { monthly: 70, yearly: 840 },
@@ -44,6 +44,16 @@ const PRICES = {
   platinum: { monthly: 999, yearly: 11988 },
   max: { monthly: 1599, yearly: 19188 },
 };
+/* CHRISTMAS OFFER: percent taken off every plan price (monthly and yearly). Set FESTIVE_OFF to 0 when the festive season ends.
+   PRICES holds the prices that are really charged (M-Pesa, Paystack and activation checks all use PRICES). */
+const FESTIVE_OFF = 15;
+const PRICES = {};
+Object.keys(PRICES_FULL).forEach(function (k) {
+  PRICES[k] = {
+    monthly: Math.round(PRICES_FULL[k].monthly * (100 - FESTIVE_OFF) / 100),
+    yearly: Math.round(PRICES_FULL[k].yearly * (100 - FESTIVE_OFF) / 100),
+  };
+});
 
 /* Adds one calendar month or one year, keeping the day of the month when possible. */
 function addPeriod(fromMs, period) {
@@ -647,6 +657,7 @@ async function handleMe(request, env) {
     expiredAt: plan.expiredAt || 0,
     mpesa: mpReady(env) && (await mpOn(env)),
     paystack: psReady(env) && (await psOn(env)),
+    festive: FESTIVE_OFF,
     psLink: String(env.PAYSTACK_LINK || PAYSTACK_LINK),
     code: await codeOn(env),
     email: auth.user.email || "",
