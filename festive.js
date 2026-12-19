@@ -64,6 +64,50 @@
     ".fpCard button.fpLater{display:block;width:100%;margin-top:8px;border:0;background:none;color:#fff;font-size:15px;font-weight:700;font-family:inherit;padding:10px;opacity:.9;text-decoration:underline}";
   document.head.appendChild(css);
 
+
+  /* ---------- more festive touches: cards, buttons, chips (red, green and gold only) ---------- */
+  var CANDY = "repeating-linear-gradient(135deg,#c62828 0 10px,#fff 10px 20px,#2e7d32 20px 30px)";
+  var css2 = document.createElement("style");
+  css2.textContent = [
+    /* the yellow tip card and the upgrade bars */
+    'html.fest #tip{background:linear-gradient(135deg,#c62828,#8e1b1b 62%,#1b5e20);color:#fff;border:2px solid #ffd54f;box-shadow:0 10px 26px rgba(120,0,0,.38)}',
+    'html.fest #tipGo{background:#ffd54f;color:#6b0f0f}',
+    'html.fest #tipX{color:#fff}',
+    'html.fest #promoBar{background:#fff1ef;border:1.5px solid #ef9a9a;color:#8e1b1b}',
+    'html.fest .upRow button{border-color:#c62828;color:#c62828}',
+    'html.fest #limitBar{background:#eef7ee;border:1.5px solid #81c784;color:#1b5e20}',
+    'html.fest #limitBar .upRow button{border-color:#2e7d32;color:#2e7d32}',
+    'html.fest #limitX{color:#1b5e20}',
+    /* the message bar, the Help and More chips: candy-cane edge */
+    'html.fest #bar{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(90deg,#c62828,#ffd54f 50%,#2e7d32) border-box}',
+    'html.fest #bar #send{background:#c62828;color:#fff}',
+    'html.fest #modeRow .xb{background-color:#fff!important;border:2px solid transparent!important;background-image:linear-gradient(#fff,#fff),' + CANDY + '!important;background-origin:border-box!important;background-clip:padding-box,border-box!important;color:#7a1010!important}',
+    /* chat */
+    'html.fest .user{background:#e3f2e4}',
+    'html.fest .sugs button:nth-child(odd){background:#fff1ef;border-color:#ef9a9a}',
+    'html.fest .sugs button:nth-child(even){background:#eef7ee;border-color:#a5d6a7}',
+    'html.fest #toast{background:#1b5e20;color:#fff}',
+    /* side menu */
+    'html.fest #newBtn{background:linear-gradient(135deg,#2e7d32,#1b5e20);border-color:#1b5e20;color:#fff}',
+    'html.fest #side .foot button[data-i="plans_btn"]{background:#fff1ef;border-color:#ef9a9a}',
+    /* login, intro, More menu, Help Center */
+    'html.fest .pbtn{background:#c62828;border-color:#c62828;color:#fff}',
+    'html.fest #landing{background:radial-gradient(circle at 15% 8%,#fff0ee 0,rgba(255,240,238,0) 42%),radial-gradient(circle at 90% 90%,#e6f4e6 0,rgba(230,244,230,0) 45%),linear-gradient(160deg,#fff7f5,#ffe3de 55%,#f3e9c8)}',
+    'html.fest .lpNext{background:linear-gradient(180deg,#c62828,#8e1b1b);color:#ffe9a8}',
+    'html.fest .lpBack{border-color:#8e1b1b;color:#8e1b1b}',
+    'html.fest .lpDots i.on{background:#c62828}',
+    'html.fest #xh .tile:nth-child(odd){background:#ffe3e0;border-color:#ef9a9a}',
+    'html.fest #xh .tile:nth-child(even){background:#e3f3e4;border-color:#a5d6a7}',
+    'html.fest #xh .chip{background:#fff1ef;border-color:#ef9a9a}',
+    'html.fest #hc .card.gold{background:#fff1ef;border-color:#ef9a9a}',
+    'html.fest #xh .top,html.fest #hc .top{background:linear-gradient(135deg,#c62828,#8e1b1b 60%,#1b5e20)}',
+    'html.fest #xh .top b,html.fest #hc .top b{color:#fff}',
+    'html.fest #hc .top{border-bottom-color:#ffd54f}',
+    'html.fest #xh{background:#fff7f5}html.fest #hc{background:#fffaf8}',
+    'html.fest #xh .b{background:#c62828;color:#fff}html.fest #xh .b.blue{background:#2e7d32;color:#fff}html.fest #xh .b.ghost{background:#fff;border-color:#2e7d32;color:#1b5e20}'
+  ].join("");
+  document.head.appendChild(css2);
+
   /* ---------- snow and lights ---------- */
   function buildSnow() {
     if ($("fSnow")) return;
