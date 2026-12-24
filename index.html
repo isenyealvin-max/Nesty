@@ -2644,7 +2644,15 @@ function renderAll(){
   }
   for(var i = 0; i < messages.length; i++){
     var m = messages[i];
-    chat.appendChild(m.role === "user" ? buildUser(m, i) : buildBot(m, i === messages.length - 1));
+    var el = m.role === "user" ? buildUser(m, i) : buildBot(m, i === messages.length - 1);
+    var prev = messages[i - 1];
+    /* Retry reuses the picture still in memory; after a reload it is gone, so no button. */
+    if(m.status === "failed" && i === messages.length - 1 && !loading && !(prev && prev.image && !prev.image.data)){
+      var rb = document.createElement("button");
+      rb.className = "cpbtn"; rb.textContent = "↻ Retry"; rb.onclick = regenerate;
+      el.appendChild(rb);
+    }
+    chat.appendChild(el);
   }
   liveEl = null;
   if(loading){
@@ -2757,10 +2765,11 @@ async function ask(){
   var reply = null;
   var sources = [];
   var picsTag = "";
+  var failed = null;
   try{
     var jwt = await getJwt();
     var lu = messages[messages.length - 1];
-    var wantSearch = !!(lu && lu.role === "user" && !(lu.image && lu.image.data) && !lu.file && needsWeb(lu.text));
+    var wantSearch = webMode === "on"; /* the server decides, in any language */
     searchingNow = wantSearch;
     if(wantSearch) renderAll();
     var res = await fetch("/.netlify/functions/chat", {
@@ -2842,6 +2851,7 @@ async function ask(){
       return;
     }
     reply = data.reply || "Sorry, something went wrong.";
+    if(data.failed) failed = {errorCode: data.error_code || "unknown", route: data.route || "chat"};
     var pm = /\[\[\s*pics\s*:\s*([^\]]{2,80}?)\s*\]\]/i.exec(reply);
     if(pm){ picsTag = pm[1]; }
     reply = reply.replace(/\[\[\s*pics\s*:[^\]]*\]\]/gi, "").replace(/\n{3,}/g, "\n\n").trim();
@@ -2871,13 +2881,17 @@ async function ask(){
       return;
     }
     reply = "Network error. Please try again.";
+    var lm = messages[messages.length - 1];
+    failed = {errorCode: "network", route: lm && lm.image ? "vision" : "chat"};
   }
   loading = false;
   aborter = null;
   searchingNow = false;
   liveText = "";
   deepRunning = false;
-  messages.push({role:"assistant", content:reply, sources:sources});
+  var botMsg = {role:"assistant", content:reply, sources:sources};
+  if(failed){ botMsg.status = "failed"; botMsg.errorCode = failed.errorCode; botMsg.route = failed.route; }
+  messages.push(botMsg);
   if(picsTag){
     var lastUser = messages.filter(function(x){ return x.role === "user"; }).pop();
     if(!(lastUser && wantsWebPics(lastUser.text))){ showPicsAfterReply(fetchPics(picsTag)); }
@@ -3757,7 +3771,7 @@ async function readStream(res){
       else if(obj.t){ liveText += obj.t; liveUpdate(); }
     }
   }
-  return fin || {reply: "Network error. Please try again.", via: ""};
+  return fin || {reply: "Network error. Please try again.", via: "", failed: true, error_code: "stream_cut"};
 }
 async function typeOut(full){
   var n = full.length, step = Math.max(4, Math.ceil(n / 60));
