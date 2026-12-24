@@ -31,8 +31,17 @@ function reply(text, via, sources) {
   );
 }
 
+// A failed answer: the app shows a Retry button for it.
+function failData(route, code) {
+  console.error(JSON.stringify({ route: route, error_code: code }));
+  return { reply: "Nesty is very busy right now. Please try again in a few minutes.", via: "", sources: [], failed: true, error_code: code, route: route };
+}
+function failReply(route, code) {
+  return new Response(JSON.stringify(failData(route, code)), { headers: { "Content-Type": "application/json" } });
+}
+
 // Streams the model's answer to the app as it is written (server-sent events).
-function streamReply(provRes, model, sources, usage, prefix, suffix) {
+function streamReply(provRes, model, sources, usage, prefix, suffix, route) {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const ts = new TransformStream();
@@ -65,7 +74,7 @@ function streamReply(provRes, model, sources, usage, prefix, suffix) {
       if (suffix && full) { full += suffix; await send({ t: suffix }); }
     } catch (e) {}
     try {
-      const r = await reply(full || "Nesty is very busy right now. Please try again in a few minutes.", full ? model : "", sources).json();
+      const r = full ? await reply(full, model, sources).json() : failData(route, "empty_stream");
       await send(Object.assign({ done: true }, r, usage || {}));
     } catch (e) {}
     try { await w.close(); } catch (e) {}
@@ -98,7 +107,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
   const models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"];
   const started = Date.now();
   for (const model of models) {
-    if (Date.now() - started > 40000) break;
+    if (Date.now() - started > 15000) break;
     const key = "search|" + model;
     if (cooldown[key] && cooldown[key] > Date.now()) {
       errs.push(model + " (recent) " + (cooldownMsg[key] || ""));
@@ -106,7 +115,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
     }
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, 25000);
+      const timer = setTimeout(function () { ctrl.abort(); }, 12000);
       const res = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
         {
@@ -165,7 +174,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
 }
 
 // Backup web search (Tavily). Needs a free TAVILY_API_KEY.
-async function tavilySearch(env, query) {
+async function tavilySearch(env, query, retried) {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 12000);
@@ -178,15 +187,17 @@ async function tavilySearch(env, query) {
       body: JSON.stringify({ query: query, search_depth: "basic", max_results: 6 }),
       signal: ctrl.signal,
     });
-    clearTimeout(timer);
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error("tavily " + res.status);
     const data = await res.json();
+    clearTimeout(timer);
     const results = (data && data.results) || [];
     if (!results.length) return null;
     return results.slice(0, 6).map(function (r) {
       return { title: r.title || r.url, uri: r.url, text: String(r.content || "").slice(0, 1200) };
     });
   } catch (e) {
+    console.error(JSON.stringify({ route: "search", error_code: String((e && e.message) || (e && e.name) || "error"), retried: !!retried }));
+    if (!retried) return tavilySearch(env, query, true);
     return null;
   }
 }
@@ -356,9 +367,12 @@ function lastText(msgs) {
   if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
   return String(m.content || "");
 }
+// Used only when the AI search check below is unavailable or fails.
+const SEARCH_FALLBACK = /\b(today|latest|news|current|price|weather|score|results|oggi|notizie|hoy|noticias|hoje|aujourd|heute|leo|aaj)\b|اليوم|أخبار|سعر|आज|今天|最新/i;
 async function decideSearch(env, text) {
   text = String(text || "").trim();
-  if (text.length < 8 || !env.GROQ_API_KEY) return false;
+  if (text.length < 4) return false;
+  if (!env.GROQ_API_KEY) return SEARCH_FALLBACK.test(text);
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 4500);
@@ -368,7 +382,7 @@ async function decideSearch(env, text) {
       body: JSON.stringify({
         model: "openai/gpt-oss-20b",
         messages: [
-          { role: "system", content: "Answer with exactly one word: YES or NO. Say YES only if a good answer needs live or very recent information from the internet: news, sports results and tables, prices, exchange rates, weather, who currently holds a position or job, latest versions or releases, recent events, or facts about people, companies or things that may have changed. Say NO for general knowledge, explanations, writing, coding, maths, translation, advice, studying, chit-chat and anything about the app itself." },
+          { role: "system", content: "Answer with exactly one word: YES or NO. The message may be in any language. Say YES only if a good answer needs live or very recent information from the internet: news, sports results and tables, prices, exchange rates, weather, who currently holds a position or job, latest versions or releases, recent events, or facts about people, companies or things that may have changed. Say NO for general knowledge, explanations, writing, coding, maths, translation, advice, studying, chit-chat and anything about the app itself." },
           { role: "user", content: text.slice(0, 400) },
         ],
         reasoning_effort: "low",
@@ -377,12 +391,12 @@ async function decideSearch(env, text) {
       signal: ctrl.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return false;
+    if (!res.ok) return SEARCH_FALLBACK.test(text);
     const d = await res.json();
     const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
     return /^\s*yes/i.test(String(t || ""));
   } catch (e) {
-    return false;
+    return SEARCH_FALLBACK.test(text);
   }
 }
 
@@ -607,7 +621,7 @@ HOW YOU TALK
 - When the user wants to LEARN something (example: "Teach me Spanish"), never dump everything at once. Teach one small step with a tiny example, then ask them to reply "continue" or to try it. Example: "¡Vamos! 🇪🇸 We start with greetings. In Spanish we say 'Hola' for Hello and 'Buenos días' for Good morning. Say 'continue' and we'll do the days of the week next."
 - MIRROR THE USER: match their tone, energy, slang and mood. If they write casually, in Sheng, or mix Swahili and English, answer the same way. If they are formal, be polished and professional. If they are short and quick, be short. If they are excited, share the excitement. If they sound sad, stressed or angry, slow down, be gentle and kind first, and do not joke. Never lecture.
 - In casual chat and for tiny questions talk in short paragraphs. For informative answers use bold labels and bullet lists as described above. Use tables only for comparisons and headings only for long answers.
-- Always reply in the language the user writes in.
+- Always reply in the language and dialect of the user's latest message (see LANGUAGE at the end).
 - Be honest. If you are not sure, say so instead of guessing. Think step by step for maths and logic.
 
 FORMAT
@@ -651,7 +665,7 @@ SEARCH AND IDENTITY
   if (modelId === "smart") system += " You are the education model: explain patiently, use examples from a student's life, and check understanding.";
 
   if (today) {
-    system += " Today's date is " + today + ".";
+    system += " CURRENT DATE AND TIME (from the server): " + today + ". Work out every date, day, season, age, countdown and holiday timing from this, never from guesswork. Seasons depend on the hemisphere and region.";
   }
   if (liveFacts) {
     system +=
@@ -666,13 +680,13 @@ SEARCH AND IDENTITY
       " You have live Google Search for this answer. Use it to give current, accurate information and mention dates when they matter." + SEARCH_RULES;
   } else {
     system +=
-      " You cannot browse the internet in this answer, so your knowledge may be out of date; when a question needs current facts (news, prices, recent events, who currently holds a job), say that clearly and suggest the user ask again including a word like \"latest\" or \"today\", so Nesty looks it up on the web." +
-      " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, tell the user to ask again including a word like \"latest\" or \"today\", and give only general background you are sure of, clearly marked as possibly outdated.";
+      " You have NO internet access in this answer and no search results. Never say or imply that you checked any website or source. Never present league tables, scores, fixtures, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. Say plainly, in the user's language, that you could not check live information for this answer, and give only general background you are sure of, marked as possibly outdated. Never tell the user to add particular words to make you search.";
+
   }
   if (name) {
     const nUser = userMessages.filter(function (m) { return m && m.role === "user"; }).length;
     if (nUser <= 1) {
-      system += " The user's first name is " + name + ". This is the FIRST message of the conversation, so greet them once by name in a warm way and keep it short. Vary the greeting from chat to chat, for example \"Hi " + name + "\", \"Habari " + name + "\" or \"Hello " + name + "\", and do not always start with \"Hey\".";
+      system += " The user's first name is " + name + ". This is the FIRST message of the conversation, so greet them once by name, warmly and briefly, in the language of their message, and vary the greeting from chat to chat.";
     } else {
       system += " The user's first name is " + name + ". You have already greeted them in this conversation, so do NOT greet them again and do NOT start your reply with \"Hey\", \"Hi\" or their name. Go straight to the answer. Use their name only on rare occasions where it really adds warmth (for example when comforting them or celebrating), and never in two replies in a row.";
     }
@@ -721,15 +735,25 @@ SEARCH AND IDENTITY
   }
   if (!body.sc && !body.help) system += " MEMORY: you remember things between chats. When the user tells you something lasting that will help in future chats (their name, age, school grade, job, country, language, favourite things, goals, preferred tone, an ongoing project, or learning progress such as 'learning Spanish: finished greetings, next is days of the week'), or says 'remember that ...', add ONE line at the very end of your reply in exactly this form: [[remember: short fact under 160 characters]]. At most 3 per reply. If a remembered fact is now wrong or the user says to forget something, add [[forget: the old fact]] (and a new [[remember: ...]] if it changed). Never save temporary things, passwords, ID numbers or bank details. Never repeat a fact that is already in the remembered list. Never mention these lines or explain them.";
 
+  if (!body.sc && !body.help) {
+    system += " CODING AND APP REQUESTS: do not refuse harmless coding or multi-file app requests (for example an Android app in Jetpack Compose). Give a working, modular MVP with a clear file path above each code block. Say honestly which parts need a backend, API keys, a build server or CI. If it is too big for one reply, give the core files first and list what comes next.";
+    system += " COPYRIGHTED TEXT: if asked for full song lyrics or other long copyrighted text, say at once that you cannot reproduce it, then offer a summary, the meaning or information about the artist. Do not ask clarifying questions first.";
+    system += " PICTURES IN THIS REPLY: this reply is text only and has created or edited no picture (this overrides what is said above about pictures being made automatically). If the user asks you directly to draw, generate or edit an image, say at once, in their language, that it could not be made in this reply. Never say it is coming or done, and do not offer a Midjourney or Stable Diffusion prompt unless they ask for a prompt.";
+  }
+  if (!body.sc) {
+    system += " LANGUAGE (most important): reply entirely in the language, dialect and script of the user's LATEST message (for example Italian, Iraqi Arabic, Standard Arabic, Roman Urdu), including greetings, refusals, limits and error explanations. Do not fall back to English, do not mix in words from other languages (no stray Latin phrases), and write naturally as a native speaker would. Code and proper names stay as they are. Only use another language if the user asks for it.";
+  }
+
   let searchFailed = false;
-  let searchNote = "";
   let webSources = liveFacts ? fbSources : [];
 
   // 1) Live web search (Gemini with Google Search)
   if (wantSearch && !hasImage) {
     const errs = [];
     if (env.GEMINI_API_KEY) {
-      const found = await searchWithGemini(env, system, userMessages, errs);
+      let found = null;
+      try { found = await searchWithGemini(env, system, userMessages, errs); }
+      catch (e) { errs.push("gemini search " + ((e && e.name) || "error")); }
       if (found) {
         return reply(found.text, found.model + " +web", found.sources);
       }
@@ -767,8 +791,8 @@ SEARCH AND IDENTITY
     } else {
       searchFailed = true;
       system += " IMPORTANT: the live web search FAILED for this answer, so you have NO search results and NO internet access. Ignore the earlier statement that you have live Google Search." +
-        " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, tell the user to try again in a moment, and give only general background you are sure of, clearly marked as possibly outdated.";
-      searchNote = errs.slice(0, 2).join(" | ").slice(0, 260);
+        " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, and give only general background you are sure of, clearly marked as possibly outdated.";
+      console.error(JSON.stringify({ route: "search", error_code: "search_failed", detail: errs.slice(0, 3).join(" | ").slice(0, 300) }));
     }
   }
 
@@ -828,14 +852,17 @@ SEARCH AND IDENTITY
   }
 
   const started = Date.now();
+  const route = hasImage ? "vision" : "chat";
+  let lastError = "models_cooling_down";
 
   for (const p of chain) {
-    if (Date.now() - started > 45000) break;
-    const key = p.url + "|" + p.model;
+    if (Date.now() - started > (hasImage ? 60000 : 45000)) break;
+    // Pictures have their own cooldown, so a bad picture cannot block text chat.
+    const key = route + "|" + p.url + "|" + p.model;
     if (cooldown[key] && cooldown[key] > Date.now()) continue;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, 20000);
+      const timer = setTimeout(function () { ctrl.abort(); }, hasImage ? 30000 : 20000);
       const res = await fetch(p.url, {
         method: "POST",
         headers: {
@@ -850,14 +877,18 @@ SEARCH AND IDENTITY
         let wait = 30000;
         if (res.status === 429) wait = 60000;
         if (res.status === 400 || res.status === 404) wait = 600000;
-        cooldown[key] = Date.now() + wait;
+        // With a picture, a 400 is usually about that picture, not the model.
+        if (!(hasImage && res.status === 400)) cooldown[key] = Date.now() + wait;
+        lastError = "http_" + res.status;
+        console.error(JSON.stringify({ route: route, error_code: lastError, model: p.model }));
         continue;
       }
       if (wantStream && res.body) {
         return streamReply(
           res, p.model, webSources, usageInfo,
-          searchFailed ? "*I could not search the web just now, so this answer may be out of date.*\n\n" : "",
-          footballFailed && fbDiag ? "\n\n_(feed note: " + fbDiag + ")_" : ""
+          "",
+          footballFailed && fbDiag ? "\n\n_(feed note: " + fbDiag + ")_" : "",
+          route
         );
       }
       const data = await res.json();
@@ -866,17 +897,14 @@ SEARCH AND IDENTITY
       if (text && String(text).trim()) {
         let out = String(text);
         if (footballFailed && fbDiag) out += "\n\n_(feed note: " + fbDiag + ")_";
-        if (searchFailed) {
-          out =
-            "*I could not search the web just now, so this answer may be out of date.*" +
-            "\n\n" + out;
-        }
         return reply(out, p.model, webSources);
       }
+      lastError = "empty_answer";
     } catch (e) {
-      // this model failed, try the next one
+      lastError = e && e.name === "AbortError" ? "timeout" : "fetch_error";
+      console.error(JSON.stringify({ route: route, error_code: lastError, model: p.model }));
     }
   }
 
-  return reply("Nesty is very busy right now. Please try again in a few minutes.");
+  return failReply(route, lastError);
 }
