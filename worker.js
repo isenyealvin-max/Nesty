@@ -616,7 +616,11 @@ async function handleChat(request, env, ctx) {
   });
   let res;
   try {
-    res = await onRequestPost({ request: req2, env: env, ctx: ctx });
+    res = await onRequestPost({
+      request: req2, env: env, ctx: ctx,
+      onFail: async function () { if (mstub) await mstub.refund(); if (fstub) await fstub.refund(); },
+      onVia: function (v) { track(env, ctx, ["d:{d}:via:" + String(v).slice(0, 60)]); },
+    });
   } catch (e) {
     const route = JSON.stringify(body.messages || []).indexOf('"image_url"') > -1 ? "vision" : "chat";
     console.error(JSON.stringify({ route: route, error_code: "server_error", detail: String((e && e.message) || e).slice(0, 200) }));
