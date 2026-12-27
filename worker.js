@@ -46,7 +46,7 @@ const PRICES_FULL = {
 };
 /* CHRISTMAS OFFER: percent taken off every plan price (monthly and yearly). Set FESTIVE_OFF to 0 when the festive season ends.
    PRICES holds the prices that are really charged (M-Pesa, Paystack and activation checks all use PRICES). */
-const FESTIVE_OFF = 15;
+const FESTIVE_OFF = 0;
 const PRICES = {};
 Object.keys(PRICES_FULL).forEach(function (k) {
   PRICES[k] = {
