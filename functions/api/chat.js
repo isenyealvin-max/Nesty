@@ -66,7 +66,7 @@ function streamReply(provRes, model, sources, usage, prefix, suffix, route) {
           if (!data || data === "[DONE]") continue;
           try {
             const j = JSON.parse(data);
-            const t = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            const t = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || (typeof j.response === "string" ? j.response : "");
             if (t) { full += t; await send({ t: t }); }
           } catch (e) {}
         }
@@ -532,6 +532,34 @@ const NESTY_FACTS =
 
 // Only real user/assistant turns are accepted (no injected "system" messages), and each text is capped.
 const MAX_TEXT = 24000;
+
+// Coding model on Cloudflare Workers AI (needs the AI binding that wrangler.jsonc already has).
+const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
+
+const LANG_NAMES = { en: "English", zh: "Mandarin Chinese (Simplified)", hi: "Hindi", es: "Spanish", fr: "French", ar: "Modern Standard Arabic", bn: "Bengali", pt: "Portuguese", ru: "Russian", ja: "Japanese", ur: "Urdu", id: "Indonesian", de: "German", ko: "Korean", tr: "Turkish", vi: "Vietnamese", it: "Italian", sw: "Kiswahili", fa: "Persian (Farsi)", pl: "Polish", nl: "Dutch", th: "Thai", el: "Greek", he: "Hebrew", ro: "Romanian", uk: "Ukrainian" };
+
+const SMART_RULES = " THINK BEFORE YOU ANSWER: for maths, logic, planning, comparisons and anything with several steps, work it out carefully and privately first, check the numbers, then give a clear answer. Never invent facts, names, dates, quotes, numbers or links: if you are not sure, say so plainly. If a request is unclear, make the most sensible guess and say what you assumed; ask only ONE short question when you really cannot continue without it. Give the answer first, then the explanation.";
+
+const CODE_RULES = " CODING MODE: you are an expert senior software engineer, as good as the best coding assistants. Understand the problem first and find the real cause before you suggest a fix. Write complete, correct, runnable code: never leave placeholders such as '...rest of the code'. Put the file path above every code block. When changing existing code, show exactly what to change and where (or the whole file when it is short). Handle errors and edge cases, keep the code clean, secure and modern, and never invent functions, libraries or settings: if you are unsure, say so. After the code, explain briefly how it works and how to run or test it, in the user's language, with code comments in English. For big tasks, build a working first version and list the next steps. If the user pastes an error, explain what it means and give the fix.";
+
+const CODE_STRONG = /\b(javascript|typescript|python|java|kotlin|swift|php|laravel|golang|rust|ruby|flutter|dart|react|vue|angular|svelte|node\.?js|next\.?js|django|flask|express|sql|mysql|postgres|sqlite|mongodb|firebase|appwrite|cloudflare|wrangler|html|css|tailwind|bootstrap|json|regex|api|endpoint|webhook|algorithm|debug|debugging|bug|compile|compiler|syntax|exception|stack ?trace|null ?pointer|segfault|undefined|refactor|unit ?test|github|git|docker|npm|pip|gradle|android studio|jetpack|code|coding|programming|programmer|script|source code|command line|terminal|bash|powershell|vba|macro)\b|\.(js|ts|py|java|kt|html|css|json|php|sql|sh|jsx|tsx|dart|cpp|cs|go|rs)\b|#include|console\.log|def \w+\(|function\s*\w*\(|=>|<\/?(div|html|body|script)\b/i;
+
+function isCodeRequest(msgs) {
+  const us = (msgs || []).filter(function (m) { return m && m.role === "user"; });
+  const as = (msgs || []).filter(function (m) { return m && m.role === "assistant"; });
+  const textOf = function (m) {
+    if (!m) return "";
+    if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
+    return String(m.content || "");
+  };
+  const last = textOf(us[us.length - 1]);
+  if (!last) return false;
+  if (last.indexOf("```") > -1) return true;
+  if (CODE_STRONG.test(last)) return true;
+  const prev = textOf(as[as.length - 1]);
+  if (prev.indexOf("```") > -1 && last.length < 400 && /\b(fix|change|update|add|remove|make it|why|error|again|continue|explain|run|not working|doesn't work|does not work|improve|rewrite|convert|optimi[sz]e|next)\b/i.test(last)) return true;
+  return false;
+}
 function clipMessages(list) {
   return (Array.isArray(list) ? list : [])
     .filter(function (m) { return m && (m.role === "user" || m.role === "assistant"); })
@@ -556,8 +584,9 @@ function fmtUtc(ms) {
   try { return new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC"; } catch (e) { return ""; }
 }
 
-export async function onRequestPost(context) {
+async function chatInner(context) {
   const env = context.env;
+  const progress = context.progress || function () {};
 
   let body;
   try {
@@ -586,10 +615,12 @@ export async function onRequestPost(context) {
     );
   });
 
+  if (hasImage) progress({ step: "img" });
   if (body.deep) {
     if (!canDeep) {
       return reply("Deep search is part of the Tyra model on the Premium and Ultra plans. Open Plans to upgrade. ✨");
     }
+    progress({ step: "deep" });
     const dr = await deepResearch(env, body, lastText(userMessages), today);
     return reply(dr.text, dr.via, dr.sources);
   }
@@ -650,6 +681,9 @@ SEARCH AND IDENTITY
   if (modelId === "hiaru" && !body.help) system += OFFICE_FILES;
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
+  const isCode = !hasImage && !body.help && !body.sc && isCodeRequest(userMessages);
+  if (!body.help && !body.sc) system += SMART_RULES;
+  if (isCode) system += CODE_RULES;
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
@@ -693,6 +727,11 @@ SEARCH AND IDENTITY
   }
   if (place) {
     system += " The user allowed Nesty to know their approximate location: " + place + ". Use it ONLY when it clearly helps: local weather, news, services, events, culture, currency or time zone, or topics about their own area (for example the environment, schools, community issues). Do not mention it in most replies, never repeat it back unprompted, and do not assume it for unrelated questions. When a topic is directly about their surroundings you may add one short, natural local touch at the end, such as a brief question about their area, but never more than once in a while.";
+  }
+
+  const uiLangName = LANG_NAMES[String(body.uiLang || "").slice(0, 3)] || "";
+  if (uiLangName && uiLangName !== "English" && !body.sc) {
+    system += " APP LANGUAGE: the user chose " + uiLangName + " as their app language. Reply in " + uiLangName + " by default, including for short or unclear messages. If they clearly write to you in another language, reply in that language instead.";
   }
 
   // Trusted plan details added by the server (the browser cannot set these).
@@ -749,12 +788,15 @@ SEARCH AND IDENTITY
 
   // 1) Live web search (Gemini with Google Search)
   if (wantSearch && !hasImage) {
+    progress({ step: "search" });
     const errs = [];
     if (env.GEMINI_API_KEY) {
       let found = null;
       try { found = await searchWithGemini(env, system, userMessages, errs); }
       catch (e) { errs.push("gemini search " + ((e && e.name) || "error")); }
       if (found) {
+        if (found.sources && found.sources.length) progress({ step: "read", n: found.sources.length });
+        progress({ step: "results" });
         return reply(found.text, found.model + " +web", found.sources);
       }
     } else {
@@ -781,6 +823,8 @@ SEARCH AND IDENTITY
       if (!tav) errs.push("tavily failed");
     }
     if (tav) {
+      progress({ step: "read", n: tav.length });
+      progress({ step: "results" });
       system +=
         " Here are fresh web search results" + (today ? " (retrieved " + today + ")" : "") +
         ". Use them to answer the user's question with current facts. If they do not answer the question, say so." + SEARCH_RULES + "\n\n" +
@@ -798,6 +842,22 @@ SEARCH AND IDENTITY
 
   // 2) Normal answer chain
   const messages = [{ role: "system", content: system }, ...userMessages];
+
+  // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; if it is busy or out of quota the normal chain below answers.
+  if (isCode && env.AI && !env.CODER_OFF) {
+    progress({ step: "code" });
+    try {
+      const out = await env.AI.run(env.CODER_MODEL || CODER_MODEL, { messages: messages, max_tokens: 5000, temperature: 0.2, stream: wantStream });
+      if (wantStream && out && typeof out.getReader === "function") {
+        return streamReply({ body: out }, "qwen2.5-coder-32b", webSources, usageInfo, "", "", "chat");
+      }
+      const ctext = out && (typeof out.response === "string" ? out.response : (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
+      if (ctext && String(ctext).trim()) return reply(String(ctext), "qwen2.5-coder-32b", webSources);
+    } catch (e) {
+      console.error(JSON.stringify({ route: "code", error_code: "coder_failed", detail: String((e && e.message) || e).slice(0, 160) }));
+    }
+  }
+  progress({ step: isCode ? "code" : "write" });
 
   const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
   const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
@@ -907,4 +967,65 @@ SEARCH AND IDENTITY
   }
 
   return failReply(route, lastError);
+}
+
+// Entry point. For streamed chats it answers at once with an event stream, reports live steps
+// (searching, reading sites, writing...) while the work happens, then streams the answer.
+export async function onRequestPost(context) {
+  let wantStream = false;
+  let usage = null;
+  try {
+    const b = await context.request.clone().json();
+    wantStream = !!b.stream;
+    usage = b.usageInfo || null;
+  } catch (e) {}
+  if (!wantStream) return chatInner(context);
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const ts = new TransformStream();
+  const w = ts.writable.getWriter();
+  const send = function (o) { return w.write(enc.encode("data: " + JSON.stringify(o) + "\n\n")).catch(function () {}); };
+  (async function () {
+    let fin = null;
+    try {
+      const inner = await chatInner(Object.assign({}, context, { progress: function (s) { return send(s); } }));
+      const ct = inner.headers.get("Content-Type") || "";
+      if (ct.indexOf("text/event-stream") === 0 && inner.body) {
+        const reader = inner.body.getReader();
+        let buf = "";
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          await w.write(part.value);
+          buf += dec.decode(part.value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n\n")) > -1) {
+            const block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            const line = block.split("\n").filter(function (l) { return l.indexOf("data:") === 0; })[0];
+            if (!line) continue;
+            try { const o = JSON.parse(line.slice(5).trim()); if (o.done) fin = o; } catch (e) {}
+          }
+        }
+      } else {
+        const d = await inner.json();
+        const txt = String(d.reply || "");
+        const size = Math.max(24, Math.ceil(txt.length / 10));
+        for (let k = 0; k < txt.length; k += size) await send({ t: txt.slice(k, k + size) });
+        fin = Object.assign({ done: true }, d, usage || {});
+        await send(fin);
+      }
+    } catch (e) {
+      console.error(JSON.stringify({ route: "chat", error_code: "server_error", detail: String((e && e.message) || e).slice(0, 200) }));
+      fin = Object.assign({ done: true }, failData("chat", "server_error"), usage || {});
+      await send(fin);
+    }
+    try {
+      if (fin && (fin.failed || !fin.via)) { if (context.onFail) await context.onFail(); }
+      else if (fin && fin.via && context.onVia) context.onVia(fin.via);
+    } catch (e) {}
+    try { await w.close(); } catch (e) {}
+  })();
+  return new Response(ts.readable, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
 }
