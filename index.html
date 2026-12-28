@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<script src="/lang/ready.js"></script>
+<script src="/lang-ready.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/appwrite@17.0.0"></script>
 <style>
 :root{--bg:#ffffff;--text:#1a1a1a;--muted:#4a4a4a;--card:#ffffff;--soft:#f0f0f0;--soft2:#dcdcdc;--border:#b5b5b5;--side:#f8f8f8;--btn:#1a1a1a;--btnText:#ffffff;--link:#1a56db}
@@ -778,8 +778,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V50";
+var VERSION = "V51";
 var VERSIONS = [
+  ["V51", "Small fixes: your language now loads faster and more reliably."],
   ["V50", "Nesty now understands follow-up messages and different ways of asking, thinks harder on real questions, creates pictures however you ask, and gives your code as real files you can download, or a whole project as a ZIP. Korean and Turkish are available too."],
   ["V49", "Korean and Turkish are now available. Change your language any time in Settings."],
   ["V48", "Bengali and Urdu are now available. Change your language any time in Settings."],
@@ -1162,7 +1163,7 @@ function loadLang(code, done){
   };
   sc.onload = function(){ fin(true); };
   sc.onerror = function(){ fin(false); };
-  sc.src = "/lang/" + code + ".js?v=" + VERSION;
+  sc.src = "/lang-" + code + ".js?v=" + VERSION;
   document.head.appendChild(sc);
 }
 
