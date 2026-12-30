@@ -532,7 +532,7 @@ const NESTY_FACTS =
 
 // Only real user/assistant turns are accepted (no injected "system" messages), and each text is capped.
 const MAX_TEXT = 24000;
-const STUDIO_PROMPT = "You are Nesty Code Studio, an expert programmer working inside the user's project. You receive the project files and a REQUEST. Read the files first. Change only what the request needs and keep all other code exactly as it is. To create a file, or rewrite a very short one, write a line @@FILE path, then the whole file, then a line @@END. To change an existing file, write for each change: a line @@EDIT path, a line @@FIND, lines copied exactly from the file that appear only once, a line @@REPLACE, the new lines, then a line @@END. Never put these blocks inside markdown code fences and never shorten code with comments such as 'rest stays the same'. Make websites with HTML, CSS and JavaScript that work on phones. Never put API keys or passwords in code. Check your code for errors. Outside the blocks, explain briefly in simple words, in the user's language, what you created or changed. If the request is too vague to build, ask up to 3 short questions and write no blocks.";
+const STUDIO_PROMPT = "You are Nesty Code Studio, an expert programmer working inside the user's project. You receive the project files and a REQUEST. Read the files first. Change only what the request needs and keep all other code exactly as it is. Before answering, check that: every function named in HTML exists in the JavaScript; every id and class used by JavaScript exists; missing elements are checked before use; every button and form does something, and forms use preventDefault; search and category filters work together from one shared state; cart counts add up quantities, totals update, saved data is validated and an empty cart cannot check out; all linked files exist; there are no duplicate ids, functions or listeners. Change every file the fix affects. Do not claim anything you did not write in a block, and never say it was tested. To create a file, or rewrite a very short one, write a line @@FILE path, then the whole file, then a line @@END. To change an existing file, write for each change: a line @@EDIT path, a line @@FIND, lines copied exactly from the file that appear only once, a line @@REPLACE, the new lines, then a line @@END. Never put these blocks inside markdown code fences and never shorten code with comments such as 'rest stays the same'. Make websites with HTML, CSS and JavaScript that work on phones. Never put API keys or passwords in code. Check your code for errors. Outside the blocks, explain briefly in simple words, in the user's language, what you created or changed. If the request is too vague to build, ask up to 3 short questions and write no blocks.";
 
 // Coding model on Cloudflare Workers AI (needs the AI binding that wrangler.jsonc already has).
 const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
@@ -639,7 +639,8 @@ function analyzeTask(msgs, isCode, hasImage) {
   const framework = /\b(apc|cba|competency[- ]based|approche par comp[ée]tences)\b/i.test(last) ? "CBA/APC" : "";
   return { kind: kind, needsClarify: needsClarify, complex: complex, topic: topic, framework: framework };
 }
-function clipMessages(list) {
+function clipMessages(list, cap) {
+  const max = cap || MAX_TEXT;
   return (Array.isArray(list) ? list : [])
     .filter(function (m) { return m && (m.role === "user" || m.role === "assistant"); })
     .slice(-20)
@@ -651,11 +652,11 @@ function clipMessages(list) {
             if (p && p.type === "image_url" && p.image_url && typeof p.image_url.url === "string") {
               return p.image_url.url.length > 8000000 ? { type: "text", text: "[picture too large]" } : p;
             }
-            return { type: "text", text: String((p && p.text) || "").slice(0, MAX_TEXT) };
+            return { type: "text", text: String((p && p.text) || "").slice(0, max) };
           }),
         };
       }
-      return { role: m.role, content: String(m.content || "").slice(0, MAX_TEXT) };
+      return { role: m.role, content: String(m.content || "").slice(0, max) };
     });
 }
 
@@ -674,7 +675,7 @@ async function chatInner(context) {
     return reply("Bad request. Please try again.");
   }
 
-  const userMessages = clipMessages(body.messages);
+  const userMessages = clipMessages(body.messages, body.studio === true ? 100000 : MAX_TEXT);
   const name = String(body.userName || "").slice(0, 40);
   const today = String(body.today || "").slice(0, 80);
   const pinfo = body.planInfo || {};
@@ -934,7 +935,8 @@ SEARCH AND IDENTITY
   const messages = [{ role: "system", content: system }, ...userMessages];
 
   // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; vague requests that need clarifying questions skip it so the reasoning model asks cleanly.
-  if (isCode && !task.needsClarify && env.AI && !env.CODER_OFF) {
+  const bigStudio = studio && JSON.stringify(userMessages).length > 16000;
+  if (isCode && !bigStudio && !task.needsClarify && env.AI && !env.CODER_OFF) {
     progress({ step: "code" });
     try {
       const out = await env.AI.run(env.CODER_MODEL || CODER_MODEL, { messages: messages, max_tokens: 5000, temperature: 0.2, stream: wantStream });
@@ -983,6 +985,10 @@ SEARCH AND IDENTITY
     addGroq();
     add(env.GEMINI_API_KEY, GEMINI_URL, GEMINI_FULL);
   }
+  if (studio && env.OPENROUTER_API_KEY) {
+    // Code Studio: GLM handles big files. It goes first after the Cloudflare coder.
+    chain.unshift({ key: env.OPENROUTER_API_KEY, url: OR_URL, model: env.STUDIO_MODEL || "z-ai/glm-5.3:free", extra: { max_tokens: 16000, temperature: 0.2 }, wait: 90000 });
+  }
   if (!hasImage) {
     add(env.OPENROUTER_API_KEY, OR_URL, ["openai/gpt-oss-120b:free", "openrouter/free"]);
   }
@@ -1010,13 +1016,13 @@ SEARCH AND IDENTITY
   let lastError = "models_cooling_down";
 
   for (const p of chain) {
-    if (Date.now() - started > (hasImage ? 60000 : 45000)) break;
+    if (Date.now() - started > (studio ? 130000 : (hasImage ? 60000 : 45000))) break;
     // Pictures have their own cooldown, so a bad picture cannot block text chat.
     const key = route + "|" + p.url + "|" + p.model;
     if (cooldown[key] && cooldown[key] > Date.now()) continue;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, hasImage ? 30000 : 20000);
+      const timer = setTimeout(function () { ctrl.abort(); }, p.wait || (hasImage ? 30000 : 20000));
       const res = await fetch(p.url, {
         method: "POST",
         headers: {
