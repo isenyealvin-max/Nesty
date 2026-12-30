@@ -32,7 +32,7 @@ function winOf(lim) { return ((lim && lim.win) || 60) * 60 * 1000; }
 const TTS_LIMITS = {}; // natural voice clips per hour, taken from the plans above
 Object.keys(PLANS).forEach(function (k) { TTS_LIMITS[k] = PLANS[k].tts; });
 const RANK = { free: 0, diamond: 0.5, premium: 1, go: 2, pro: 3, learnover: 4, ultra: 5, gold: 6, creator: 6.5, platinum: 7, max: 8 }; // by price (only used to name the top plan)
-const PRICES = {
+const PRICES_FULL = {
   diamond: { monthly: 30, yearly: 360 },
   premium: { monthly: 50, yearly: 600 },
   go: { monthly: 70, yearly: 840 },
@@ -44,6 +44,16 @@ const PRICES = {
   platinum: { monthly: 999, yearly: 11988 },
   max: { monthly: 1599, yearly: 19188 },
 };
+/* CHRISTMAS OFFER: percent taken off every plan price (monthly and yearly). Set FESTIVE_OFF to 0 when the festive season ends.
+   PRICES holds the prices that are really charged (M-Pesa, Paystack and activation checks all use PRICES). */
+const FESTIVE_OFF = 0;
+const PRICES = {};
+Object.keys(PRICES_FULL).forEach(function (k) {
+  PRICES[k] = {
+    monthly: Math.round(PRICES_FULL[k].monthly * (100 - FESTIVE_OFF) / 100),
+    yearly: Math.round(PRICES_FULL[k].yearly * (100 - FESTIVE_OFF) / 100),
+  };
+});
 
 /* Adds one calendar month or one year, keeping the day of the month when possible. */
 function addPeriod(fromMs, period) {
@@ -392,7 +402,7 @@ async function verify(token, origin) {
     if (!u || !u.$id) return null;
     // The password flag comes from Appwrite itself (passwordUpdate), not from profile data the user can edit.
     const pwSet = typeof u.passwordUpdate === "string" ? u.passwordUpdate !== "" : !!(u.prefs && u.prefs.pwSet === true);
-    const user = { $id: u.$id, email: String(u.email || "").toLowerCase(), verified: u.emailVerification === true, pwSet: pwSet, created: Date.parse(u.$createdAt) || 0 };
+    const user = { $id: u.$id, name: String(u.name || ""), email: String(u.email || "").toLowerCase(), verified: u.emailVerification === true, pwSet: pwSet, created: Date.parse(u.$createdAt) || 0 };
     if (tokenCache.size > 500) tokenCache.clear();
     tokenCache.set(token, { user: user, exp: Date.now() + (user.verified && user.pwSet ? 5 * 60 * 1000 : 15 * 1000) });
     return user;
@@ -500,6 +510,18 @@ function hasAttachment(messages) {
   return false;
 }
 
+function firstNameOf(s) {
+  const w = String(s || "").trim().split(/\s+/)[0].slice(0, 40);
+  const flat = w === w.toLowerCase() || w === w.toUpperCase() ? w.toLowerCase() : w;
+  return flat.replace(/(^|-)(\p{L})/gu, function (m, a, c) { return a + c.toUpperCase(); });
+}
+function serverNow(request) {
+  const opts = { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  let tz = (request.cf && request.cf.timezone) || "Africa/Nairobi";
+  try { return new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: tz }, opts)).format(new Date()) + " (" + tz + ")"; }
+  catch (e) { return new Date().toUTCString(); }
+}
+
 /* ---------- Chat ---------- */
 async function handleChat(request, env, ctx) {
   const auth = await needUser(request);
@@ -520,6 +542,8 @@ async function handleChat(request, env, ctx) {
   const wantSc = body.sc === true;
   delete body.sc;
   body.uid = user.$id;
+  body.today = serverNow(request);
+  body.userName = firstNameOf(user.name || body.userName);
 
   let plan = { plan: "free", expiresAt: 0 };
   let lim = PLANS.free;
@@ -590,7 +614,18 @@ async function handleChat(request, env, ctx) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const res = await onRequestPost({ request: req2, env: env, ctx: ctx });
+  let res;
+  try {
+    res = await onRequestPost({
+      request: req2, env: env, ctx: ctx,
+      onFail: async function () { if (mstub) await mstub.refund(); if (fstub) await fstub.refund(); },
+      onVia: function (v) { track(env, ctx, ["d:{d}:via:" + String(v).slice(0, 60)]); },
+    });
+  } catch (e) {
+    const route = JSON.stringify(body.messages || []).indexOf('"image_url"') > -1 ? "vision" : "chat";
+    console.error(JSON.stringify({ route: route, error_code: "server_error", detail: String((e && e.message) || e).slice(0, 200) }));
+    res = json({ reply: "Nesty is very busy right now. Please try again in a few minutes.", via: "", failed: true, error_code: "server_error", route: route });
+  }
   if (!mstub) return res;
   if ((res.headers.get("Content-Type") || "").indexOf("text/event-stream") === 0) {
     const sv = res.headers.get("X-Nesty-Via");
@@ -647,6 +682,7 @@ async function handleMe(request, env) {
     expiredAt: plan.expiredAt || 0,
     mpesa: mpReady(env) && (await mpOn(env)),
     paystack: psReady(env) && (await psOn(env)),
+    festive: FESTIVE_OFF,
     psLink: String(env.PAYSTACK_LINK || PAYSTACK_LINK),
     code: await codeOn(env),
     email: auth.user.email || "",

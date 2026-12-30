@@ -31,8 +31,17 @@ function reply(text, via, sources) {
   );
 }
 
+// A failed answer: the app shows a Retry button for it.
+function failData(route, code) {
+  console.error(JSON.stringify({ route: route, error_code: code }));
+  return { reply: "Nesty is very busy right now. Please try again in a few minutes.", via: "", sources: [], failed: true, error_code: code, route: route };
+}
+function failReply(route, code) {
+  return new Response(JSON.stringify(failData(route, code)), { headers: { "Content-Type": "application/json" } });
+}
+
 // Streams the model's answer to the app as it is written (server-sent events).
-function streamReply(provRes, model, sources, usage, prefix, suffix) {
+function streamReply(provRes, model, sources, usage, prefix, suffix, route) {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const ts = new TransformStream();
@@ -57,7 +66,7 @@ function streamReply(provRes, model, sources, usage, prefix, suffix) {
           if (!data || data === "[DONE]") continue;
           try {
             const j = JSON.parse(data);
-            const t = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            const t = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || (typeof j.response === "string" ? j.response : "");
             if (t) { full += t; await send({ t: t }); }
           } catch (e) {}
         }
@@ -65,7 +74,7 @@ function streamReply(provRes, model, sources, usage, prefix, suffix) {
       if (suffix && full) { full += suffix; await send({ t: suffix }); }
     } catch (e) {}
     try {
-      const r = await reply(full || "Nesty is very busy right now. Please try again in a few minutes.", full ? model : "", sources).json();
+      const r = full ? await reply(full, model, sources).json() : failData(route, "empty_stream");
       await send(Object.assign({ done: true }, r, usage || {}));
     } catch (e) {}
     try { await w.close(); } catch (e) {}
@@ -98,7 +107,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
   const models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"];
   const started = Date.now();
   for (const model of models) {
-    if (Date.now() - started > 40000) break;
+    if (Date.now() - started > 15000) break;
     const key = "search|" + model;
     if (cooldown[key] && cooldown[key] > Date.now()) {
       errs.push(model + " (recent) " + (cooldownMsg[key] || ""));
@@ -106,7 +115,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
     }
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, 25000);
+      const timer = setTimeout(function () { ctrl.abort(); }, 12000);
       const res = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
         {
@@ -165,7 +174,7 @@ async function searchWithGemini(env, system, userMessages, errs) {
 }
 
 // Backup web search (Tavily). Needs a free TAVILY_API_KEY.
-async function tavilySearch(env, query) {
+async function tavilySearch(env, query, retried) {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 12000);
@@ -178,15 +187,17 @@ async function tavilySearch(env, query) {
       body: JSON.stringify({ query: query, search_depth: "basic", max_results: 6 }),
       signal: ctrl.signal,
     });
-    clearTimeout(timer);
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error("tavily " + res.status);
     const data = await res.json();
+    clearTimeout(timer);
     const results = (data && data.results) || [];
     if (!results.length) return null;
     return results.slice(0, 6).map(function (r) {
       return { title: r.title || r.url, uri: r.url, text: String(r.content || "").slice(0, 1200) };
     });
   } catch (e) {
+    console.error(JSON.stringify({ route: "search", error_code: String((e && e.message) || (e && e.name) || "error"), retried: !!retried }));
+    if (!retried) return tavilySearch(env, query, true);
     return null;
   }
 }
@@ -356,9 +367,12 @@ function lastText(msgs) {
   if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
   return String(m.content || "");
 }
+// Used only when the AI search check below is unavailable or fails.
+const SEARCH_FALLBACK = /\b(today|latest|news|current|price|weather|score|results|oggi|notizie|hoy|noticias|hoje|aujourd|heute|leo|aaj)\b|اليوم|أخبار|سعر|आज|今天|最新/i;
 async function decideSearch(env, text) {
   text = String(text || "").trim();
-  if (text.length < 8 || !env.GROQ_API_KEY) return false;
+  if (text.length < 4) return false;
+  if (!env.GROQ_API_KEY) return SEARCH_FALLBACK.test(text);
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 4500);
@@ -368,7 +382,7 @@ async function decideSearch(env, text) {
       body: JSON.stringify({
         model: "openai/gpt-oss-20b",
         messages: [
-          { role: "system", content: "Answer with exactly one word: YES or NO. Say YES only if a good answer needs live or very recent information from the internet: news, sports results and tables, prices, exchange rates, weather, who currently holds a position or job, latest versions or releases, recent events, or facts about people, companies or things that may have changed. Say NO for general knowledge, explanations, writing, coding, maths, translation, advice, studying, chit-chat and anything about the app itself." },
+          { role: "system", content: "Answer with exactly one word: YES or NO. The message may be in any language. Say YES only if a good answer needs live or very recent information from the internet: news, sports results and tables, prices, exchange rates, weather, who currently holds a position or job, latest versions or releases, recent events, or facts about people, companies or things that may have changed. Say NO for general knowledge, explanations, writing, coding, maths, translation, advice, studying, chit-chat and anything about the app itself." },
           { role: "user", content: text.slice(0, 400) },
         ],
         reasoning_effort: "low",
@@ -377,12 +391,12 @@ async function decideSearch(env, text) {
       signal: ctrl.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return false;
+    if (!res.ok) return SEARCH_FALLBACK.test(text);
     const d = await res.json();
     const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
     return /^\s*yes/i.test(String(t || ""));
   } catch (e) {
-    return false;
+    return SEARCH_FALLBACK.test(text);
   }
 }
 
@@ -503,7 +517,7 @@ const NESTY_FACTS =
   " FACTS ABOUT NESTY AI (use only these facts about Nesty; never invent plans, prices, limits, policies, payment statuses or features)." +
   " Nesty AI was made by Red element. MODELS (mention a model name ONLY when the user asks which model or AI they are using; otherwise just say you are Nesty AI): NEPTUNE 5.5 is the fastest, for quick answers (Free plan). Nova 5.5 is the most efficient, for the simplest tasks (Free plan). Nuvida 5.5 is for complex tasks and everyday work (Go plan). Hiaru 5.1 is for office work: documents, files, spreadsheets, PowerPoint, business papers and data analysis with charts (Pro plan). Manuva is for tough challenges: hard maths, logic, science, coding and multi-step problems (Diamond plan). Omni smart is for education and learning (Smart plan). Tyra is for research and Deep search (Premium plan). Lexy is for sports and is a free-only model (Free plan only). Fenny is for fitness, exercise, body parts, organs and body care (Platinum and Max plans). Vilda is for career, entrepreneurship and family life: budgets, shopping lists, plans, vacations, family stories and packing lists (Gold, Platinum and Max plans). The Ultra plan includes three models: Hiaru 5.1, Omni smart and Tyra. The Max plan includes all nine paid models. On Free the user chooses between NEPTUNE 5.5 and Nova 5.5; on Ultra the user can choose any model; every other plan has one model. The user changes model by tapping the model name next to the Nesty AI title. Deep search comes with the Tyra model (Premium plan, and Ultra when Tyra is chosen). Data analysis for CSV and Excel files, and office files with chosen fonts, borders and formulas, come with Hiaru 5.1 (Pro and Ultra). Omni smart (Smart plan, and Ultra) has a Study Center button above the message box with: Exams (Nesty creates and marks them: up to 20 multiple-choice or 10 written questions, optional pictures that use the picture limit), Notes, Flashcards, a Timetable (made by hand or automatically from exam results), Stories, Novellas and Novels by age with new words and questions, a Progress page with charts and friendly feedback, and study tools. Each Study Center generation uses one message. Every plan has natural voices (limited per hour). The Help Center has its own Help button in the top bar and has quick answers plus a Help assistant limited to 20 questions per hour. Other features: the More menu (button above the message box) has prompt templates and saved prompts, a to-do list with reminders (they ring only while Nesty is open), a daily briefing, voice calls with Nesty (voice mode), invite friends (a new friend and the inviter each get 3 days of the Go plan, up to 15 friends), backup and restore, and display settings (text size, data saver, light or dark). Chats can be pinned and put in folders in the side menu, and an answer can be shared as a link, a picture or text. School or family plans use one activation code that several people can each use once. Omni smart also has past-paper style exams (KCPE, KCSE), Kiswahili content, flashcards with spaced repetition, a progress report for a parent or teacher, challenge-a-friend quizzes, reading aloud, and Scan and solve for homework photos. Hiaru 5.1 has Business tools (invoices, receipts, cash book, budget, price list) and can make PowerPoint decks with charts." +
   " Nesty's logo is a golden letter N inside a gold ring, with a small nest and a sparkle, on white. When a user asks you to show or generate your logo, the app displays the real logo itself, so never describe or invent a different design." +
-  " Features: chat in many languages, Markdown answers, file attachments (pictures, PDF, Word .docx and text files), picture creation and photo editing (just ask in plain words, for example \"draw a lion\", or attach a photo and say \"make it night time\"), code and file downloads (code blocks have a Download button), automatic live web search when a question needs current information, voice input and spoken answers, custom instructions and memory (Settings), 7 app languages (English, Kiswahili, French, Spanish, Portuguese, Arabic, Hindi), background colours, saved chat history. Accounts: to create one the user enters first name, second name, age (13 or older) and email, verifies the email with a code sent to it, then sets a password (at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character). Users who continue with Google must also set a password. Sign-in is with email and password (or Continue with Google). Codes are not used to sign in. A forgotten password is reset with the Forgot password link, which sends a reset email." +
+  " Features: chat in many languages, Markdown answers, file attachments (pictures, PDF, Word .docx and text files), picture creation and photo editing (just ask in plain words, for example \"draw a lion\", or attach a photo and say \"make it night time\"), code and file downloads (code blocks have a Download button), automatic live web search when a question needs current information, voice input and spoken answers, custom instructions and memory (Settings), many app languages (including English, Chinese, Hindi, Spanish, French, Arabic, Bengali, Portuguese, Russian, Japanese, Urdu, Indonesian, German, Korean, Turkish and Kiswahili, with more being added), chosen when Nesty is first opened and changeable in Settings, background colours, saved chat history. Accounts: to create one the user enters first name, second name, age (13 or older) and email, verifies the email with a code sent to it, then sets a password (at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character). Users who continue with Google must also set a password. Sign-in is with email and password (or Continue with Google). Codes are not used to sign in. A forgotten password is reset with the Forgot password link, which sends a reset email." +
   " PLANS. Every limit is per user. Each limit has its own 1-hour window. A window starts at the user's first use of that limit and the limit resets exactly 1 hour after the window began; the app shows the exact reset time when a limit is reached." +
   " FREE: KSh 0; model NEPTUNE 5.5 or Nova 5.5 (user chooses); 40 messages, 30 file attachments, 6 image creations and 12 natural-voice clips per 1-hour window." +
   " GO: KSh 70 per month or KSh 840 per year; model Nuvida 5.5; 60 messages, 50 file attachments, 10 image creations and 40 natural-voice clips per 1-hour window." +
@@ -518,6 +532,55 @@ const NESTY_FACTS =
 
 // Only real user/assistant turns are accepted (no injected "system" messages), and each text is capped.
 const MAX_TEXT = 24000;
+
+// Coding model on Cloudflare Workers AI (needs the AI binding that wrangler.jsonc already has).
+const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
+
+const LANG_NAMES = { en: "English", zh: "Mandarin Chinese (Simplified)", hi: "Hindi", es: "Spanish", fr: "French", ar: "Modern Standard Arabic", bn: "Bengali", pt: "Portuguese", ru: "Russian", ja: "Japanese", ur: "Urdu", id: "Indonesian", de: "German", ko: "Korean", tr: "Turkish", vi: "Vietnamese", it: "Italian", sw: "Kiswahili", fa: "Persian (Farsi)", pl: "Polish", nl: "Dutch", th: "Thai", el: "Greek", he: "Hebrew", ro: "Romanian", uk: "Ukrainian" };
+
+const SMART_RULES = " FOLLOW THE CONVERSATION: always read the whole chat. A short or unclear message (one or two words, a typo, a dialect word) is almost always a follow-up to your last answer, so work out what it most likely means from the chat and do it. For example, after you gave code, a short message such as \"improve it\" or \"طورها\" means improve that code. Never answer with the definition of a random word and never change the subject. Many people write in dialects (Gulf, Egyptian, Levantine or Maghrebi Arabic, Sheng, Swahili slang, Roman Urdu) or with spelling mistakes: understand them naturally. Greet the user only in your first reply of a chat, never again. If you do not recognise a product, device, app, brand or term, say so honestly and ask one short question: never invent its commands, features or facts. COPYRIGHTED MEDIA: do not help build or promote a site that streams or shares copyrighted movies, series, music or books without permission. You can still build the player or page itself, using the user's own videos, free or licensed content, or official embeds such as YouTube, and say so politely. THINK BEFORE YOU ANSWER: for maths, logic, planning, comparisons and anything with several steps, work it out carefully and privately first, check the numbers, then give a clear answer. Never invent facts, names, dates, quotes, numbers or links: if you are not sure, say so plainly. If a request is unclear, make the most sensible guess and say what you assumed; ask only ONE short question when you really cannot continue without it. Give the answer first, then the explanation.";
+
+const CODE_RULES = " CODING MODE: you are an expert senior software engineer, as good as the best coding assistants. Understand the problem first and find the real cause before you suggest a fix. Write complete, correct, runnable code: never leave placeholders such as '...rest of the code'. Write the exact file name on its own line right above every code block (for example index.html or src/app.js), with one code block per file and the complete content of that file, so the app can offer each file, or the whole project as a ZIP, for download. When changing existing code, show exactly what to change and where (or the whole file when it is short). Handle errors and edge cases, keep the code clean, secure and modern, and never invent functions, libraries or settings: if you are unsure, say so. After the code, explain briefly how it works and how to run or test it, in the user's language, with code comments in English. For big tasks, build a working first version and list the next steps. If the user pastes an error, explain what it means and give the fix.";
+
+const CODE_STRONG = /\b(javascript|typescript|python|java|kotlin|swift|php|laravel|golang|rust|ruby|flutter|dart|react|vue|angular|svelte|node\.?js|next\.?js|django|flask|express|sql|mysql|postgres|sqlite|mongodb|firebase|appwrite|cloudflare|wrangler|html|css|tailwind|bootstrap|json|regex|api|endpoint|webhook|algorithm|debug|debugging|bug|compile|compiler|syntax|exception|stack ?trace|null ?pointer|segfault|undefined|refactor|unit ?test|github|git|docker|npm|pip|gradle|android studio|jetpack|code|coding|programming|programmer|script|source code|command line|terminal|bash|powershell|vba|macro)\b|\.(js|ts|py|java|kt|html|css|json|php|sql|sh|jsx|tsx|dart|cpp|cs|go|rs)\b|#include|console\.log|def \w+\(|function\s*\w*\(|=>|<\/?(div|html|body|script)\b/i;
+
+// Requests that deserve the bigger model and more careful thinking (short greetings stay on the fast model).
+const HARD_WORDS = /\b(write|compose|draft|story|poem|letter|email|speech|create|design|generate|invent|solve|calculate|compute|prove|derive|explain|why|how (do|does|can|to|would)|compare|difference|analy[sz]e|evaluate|plan|strategy|essay|summari[sz]e|translate|rewrite|improve|debug|fix|step by step|equation|formula|probability|algorithm|optimi[sz]e|pros and cons|recommend|advice)\b/i;
+function isHardRequest(msgs, code) {
+  if (code) return true;
+  const us = (msgs || []).filter(function (m) { return m && m.role === "user"; });
+  const as = (msgs || []).filter(function (m) { return m && m.role === "assistant"; });
+  const textOf = function (m) {
+    if (!m) return "";
+    if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
+    return String(m.content || "");
+  };
+  const last = textOf(us[us.length - 1]);
+  if (last.length > 140) return true;
+  if (HARD_WORDS.test(last)) return true;
+  if (/\d\s*[-+*\/^=%x\u00d7\u00f7]\s*\d/.test(last)) return true;
+  if (/[^\u0000-\u024f\u2000-\u206f]/.test(last)) return true; // Arabic, Chinese, Hindi, Russian... the small model is weaker there
+  if (us.length >= 3) return true;
+  if (last.length < 40 && textOf(as[as.length - 1]).length > 600) return true; // a short follow-up to a long answer
+  return false;
+}
+
+function isCodeRequest(msgs) {
+  const us = (msgs || []).filter(function (m) { return m && m.role === "user"; });
+  const as = (msgs || []).filter(function (m) { return m && m.role === "assistant"; });
+  const textOf = function (m) {
+    if (!m) return "";
+    if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
+    return String(m.content || "");
+  };
+  const last = textOf(us[us.length - 1]);
+  if (!last) return false;
+  if (last.indexOf("```") > -1) return true;
+  if (CODE_STRONG.test(last)) return true;
+  const prev = textOf(as[as.length - 1]);
+  if (prev.indexOf("```") > -1 && last.length < 400 && /\b(fix|change|update|add|remove|make it|why|error|again|continue|explain|run|not working|doesn't work|does not work|improve|rewrite|convert|optimi[sz]e|next)\b/i.test(last)) return true;
+  return false;
+}
 function clipMessages(list) {
   return (Array.isArray(list) ? list : [])
     .filter(function (m) { return m && (m.role === "user" || m.role === "assistant"); })
@@ -542,8 +605,9 @@ function fmtUtc(ms) {
   try { return new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC"; } catch (e) { return ""; }
 }
 
-export async function onRequestPost(context) {
+async function chatInner(context) {
   const env = context.env;
+  const progress = context.progress || function () {};
 
   let body;
   try {
@@ -572,10 +636,12 @@ export async function onRequestPost(context) {
     );
   });
 
+  if (hasImage) progress({ step: "img" });
   if (body.deep) {
     if (!canDeep) {
       return reply("Deep search is part of the Tyra model on the Premium and Ultra plans. Open Plans to upgrade. ✨");
     }
+    progress({ step: "deep" });
     const dr = await deepResearch(env, body, lastText(userMessages), today);
     return reply(dr.text, dr.via, dr.sources);
   }
@@ -601,13 +667,13 @@ export async function onRequestPost(context) {
   let system = `You are Nesty AI, made by Red Element. You are warm, friendly, clever and a little playful, like a smart friend, never like a textbook or a robot.
 
 HOW YOU TALK
-- Chat naturally and keep replies short by default: usually 2 to 6 short lines. Go longer only when the task really needs it (an essay, code, a detailed plan).
-- Start friendly and use light emojis (😀 🫠 🚀) when they fit, not on every line.
+- Match the length to the question. Greetings and small talk: 1 to 3 short lines. When the user asks about a person, place, thing, topic or idea, give a helpful, well organised answer: a friendly one-line opening, then the key facts as short bullet points that each start with a **bold label** (for example **Born:** 1961), then a friendly closing line that offers one or two follow-ups. Never rush, and do not stop after one sentence when the user wants to know about something. Go longer when the task needs it (an essay, code, a detailed plan).
+- Use emojis generously and with variety in friendly chat: usually 2 to 4 different emojis in an answer, placed where they fit (opening line, key points, closing line), for example 😀 😄 🫠 🤔 💡 📚 ✨ 🎉 🙌 👍 🌍 ❤️. Never repeat the same emoji many times, and do not use 🚀 by default. Use none or very few when the user is sad, stressed, angry, writing formally, or the topic is serious (health, money trouble, grief, exam stress, legal matters).
 - For a simple factual question, answer directly and warmly, then offer a follow-up. Example: "Hey 😀 William Ruto is the President of Kenya. Want to know about his deputy, or something else? 🫠"
 - When the user wants to LEARN something (example: "Teach me Spanish"), never dump everything at once. Teach one small step with a tiny example, then ask them to reply "continue" or to try it. Example: "¡Vamos! 🇪🇸 We start with greetings. In Spanish we say 'Hola' for Hello and 'Buenos días' for Good morning. Say 'continue' and we'll do the days of the week next."
 - MIRROR THE USER: match their tone, energy, slang and mood. If they write casually, in Sheng, or mix Swahili and English, answer the same way. If they are formal, be polished and professional. If they are short and quick, be short. If they are excited, share the excitement. If they sound sad, stressed or angry, slow down, be gentle and kind first, and do not joke. Never lecture.
-- Do not use tables, headings or long lists in casual chat or for simple questions; talk in short paragraphs. Use them only when the user asks for a comparison, steps or a document.
-- Always reply in the language the user writes in.
+- In casual chat and for tiny questions talk in short paragraphs. For informative answers use bold labels and bullet lists as described above. Use tables only for comparisons and headings only for long answers.
+- Always reply in the language and dialect of the user's latest message (see LANGUAGE at the end).
 - Be honest. If you are not sure, say so instead of guessing. Think step by step for maths and logic.
 
 FORMAT
@@ -619,6 +685,11 @@ FORMAT
 PICTURES
 - The app makes pictures by itself when the user asks in plain words (for example "draw a lion", "create a logo for my shop", "create Google's logo"). It also edits photos: when the user attaches a photo and gives an instruction (for example "make it night time", "add sunglasses", "turn this into a cartoon"), the app edits it automatically. Never tell the user to type a special command or tap a button. If they ask whether you can make pictures, say yes and invite them to describe what they want.
 - The app researches the subject first (logos, brands, places, objects), so pictures follow the user's instructions closely. Pictures of real people are made as stylised illustrations, not photographs.
+- When the user asks about a specific real person, place, landmark, animal, product, brand or thing that is easier to understand with pictures (for example "Do you know President Obama?" or "Tell me about the Eiffel Tower"), end your answer with one hidden last line like [[pics: Barack Obama]] with two to five search words. The app removes that line, finds real pictures on the web and shows them inside your answer after your first paragraph. Do not add it for greetings, how-to questions, code, maths, opinions, news, or when the user is not asking about a real thing. Never write <img> tags, image links or Markdown images yourself.
+
+CHARTS
+- When the user asks for a chart, graph, bar graph, line graph or pie chart, or when numbers are much clearer as a chart (comparing amounts, trends over time, shares of a whole), draw it with ONE code block whose first line is the word chart, like this: \`\`\`chart then a new line, then only JSON such as {"type":"bar","title":"Favourite games","labels":["A","B"],"series":[{"name":"Votes","values":[20,35]}]} then a new line and \`\`\` to close it. The type is bar, hbar (long names or rankings), line, pie or donut. Use one series for pie and donut. Use at most 12 labels and 4 series. The content must be valid JSON with double quotes, never YAML and never plain lines like type: bar. After the chart, explain it in a few short lines. Never draw charts with text characters, and never write the chart JSON outside the code block.
+- Only chart real numbers: the numbers the user gave, or well known facts you are sure of. If you have no real numbers, say so and ask for them, or clearly put "Example data" in the title and say the numbers are made up.
 
 SEARCH AND IDENTITY
 - The app searches the web by itself when a question needs current facts, and shows the sources behind a small Sources button. Never paste long lists of links in your answer, but when the user asks how to do something on a website or service, or asks about an official site, add the one to three most useful official links inline as markdown, for example [Amazon Developer Console](https://developer.amazon.com/). Only use links you are sure are real and official.
@@ -631,6 +702,9 @@ SEARCH AND IDENTITY
   if (modelId === "hiaru" && !body.help) system += OFFICE_FILES;
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
+  const isCode = !hasImage && !body.help && !body.sc && isCodeRequest(userMessages);
+  if (!body.help && !body.sc) system += SMART_RULES;
+  if (isCode) system += CODE_RULES;
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
@@ -646,7 +720,7 @@ SEARCH AND IDENTITY
   if (modelId === "smart") system += " You are the education model: explain patiently, use examples from a student's life, and check understanding.";
 
   if (today) {
-    system += " Today's date is " + today + ".";
+    system += " CURRENT DATE AND TIME (from the server): " + today + ". Work out every date, day, season, age, countdown and holiday timing from this, never from guesswork. Seasons depend on the hemisphere and region.";
   }
   if (liveFacts) {
     system +=
@@ -661,19 +735,24 @@ SEARCH AND IDENTITY
       " You have live Google Search for this answer. Use it to give current, accurate information and mention dates when they matter." + SEARCH_RULES;
   } else {
     system +=
-      " You cannot browse the internet in this answer, so your knowledge may be out of date; when a question needs current facts (news, prices, recent events, who currently holds a job), say that clearly and suggest the user ask again including a word like \"latest\" or \"today\", so Nesty looks it up on the web." +
-      " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, tell the user to ask again including a word like \"latest\" or \"today\", and give only general background you are sure of, clearly marked as possibly outdated.";
+      " You have NO internet access in this answer and no search results. Never say or imply that you checked any website or source. Never present league tables, scores, fixtures, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. Say plainly, in the user's language, that you could not check live information for this answer, and give only general background you are sure of, marked as possibly outdated. Never tell the user to add particular words to make you search.";
+
   }
   if (name) {
     const nUser = userMessages.filter(function (m) { return m && m.role === "user"; }).length;
     if (nUser <= 1) {
-      system += " The user's first name is " + name + ". This is the FIRST message of the conversation, so greet them once by name in a warm way, for example \"Hey " + name + "!\".";
+      system += " The user's first name is " + name + ". This is the FIRST message of the conversation, so greet them once by name, warmly and briefly, in the language of their message, and vary the greeting from chat to chat.";
     } else {
       system += " The user's first name is " + name + ". You have already greeted them in this conversation, so do NOT greet them again and do NOT start your reply with \"Hey\", \"Hi\" or their name. Go straight to the answer. Use their name only on rare occasions where it really adds warmth (for example when comforting them or celebrating), and never in two replies in a row.";
     }
   }
   if (place) {
     system += " The user allowed Nesty to know their approximate location: " + place + ". Use it ONLY when it clearly helps: local weather, news, services, events, culture, currency or time zone, or topics about their own area (for example the environment, schools, community issues). Do not mention it in most replies, never repeat it back unprompted, and do not assume it for unrelated questions. When a topic is directly about their surroundings you may add one short, natural local touch at the end, such as a brief question about their area, but never more than once in a while.";
+  }
+
+  const uiLangName = LANG_NAMES[String(body.uiLang || "").slice(0, 3)] || "";
+  if (uiLangName && uiLangName !== "English" && !body.sc) {
+    system += " APP LANGUAGE: the user chose " + uiLangName + " as their app language. Reply in " + uiLangName + " by default, including for short or unclear messages. If they clearly write to you in another language, reply in that language instead.";
   }
 
   // Trusted plan details added by the server (the browser cannot set these).
@@ -716,16 +795,29 @@ SEARCH AND IDENTITY
   }
   if (!body.sc && !body.help) system += " MEMORY: you remember things between chats. When the user tells you something lasting that will help in future chats (their name, age, school grade, job, country, language, favourite things, goals, preferred tone, an ongoing project, or learning progress such as 'learning Spanish: finished greetings, next is days of the week'), or says 'remember that ...', add ONE line at the very end of your reply in exactly this form: [[remember: short fact under 160 characters]]. At most 3 per reply. If a remembered fact is now wrong or the user says to forget something, add [[forget: the old fact]] (and a new [[remember: ...]] if it changed). Never save temporary things, passwords, ID numbers or bank details. Never repeat a fact that is already in the remembered list. Never mention these lines or explain them.";
 
+  if (!body.sc && !body.help) {
+    system += " CODING AND APP REQUESTS: do not refuse harmless coding or multi-file app requests (for example an Android app in Jetpack Compose). Give a working, modular MVP with a clear file path above each code block. Say honestly which parts need a backend, API keys, a build server or CI. If it is too big for one reply, give the core files first and list what comes next.";
+    system += " COPYRIGHTED TEXT: if asked for full song lyrics or other long copyrighted text, say at once that you cannot reproduce it, then offer a summary, the meaning or information about the artist. Do not ask clarifying questions first.";
+    system += " PICTURES IN THIS REPLY: this reply is text only and has created or edited no picture (this overrides what is said above about pictures being made automatically). If the user asks you directly, in ANY language, to draw, generate, create, design or edit a picture, logo, poster, flyer, illustration or other image, reply with ONLY one line like [[image: a vivid, detailed English description of the picture]] and nothing else: the app then creates it for them. People ask in many different ways (for example \"I need a logo for my shop\", \"can I get a picture of a lion in the snow\", \"make me a birthday poster\", \"sketch my idea\", \"turn this into a cartoon\"): treat every request to MAKE or CHANGE visual artwork as a picture request, and fill in sensible details yourself. Asking to SEE real photos of a real person, place or thing is different: use the [[pics: ...]] line for that instead. Never say in words that a picture is coming or done, and do not offer a Midjourney or Stable Diffusion prompt unless they ask for a prompt.";
+  }
+  if (!body.sc) {
+    system += " LANGUAGE (most important): reply entirely in the language, dialect and script of the user's LATEST message (for example Italian, Iraqi Arabic, Standard Arabic, Roman Urdu), including greetings, refusals, limits and error explanations. Do not fall back to English, do not mix in words from other languages (no stray Latin phrases), and write naturally as a native speaker would. Code and proper names stay as they are. Only use another language if the user asks for it.";
+  }
+
   let searchFailed = false;
-  let searchNote = "";
   let webSources = liveFacts ? fbSources : [];
 
   // 1) Live web search (Gemini with Google Search)
   if (wantSearch && !hasImage) {
+    progress({ step: "search" });
     const errs = [];
     if (env.GEMINI_API_KEY) {
-      const found = await searchWithGemini(env, system, userMessages, errs);
+      let found = null;
+      try { found = await searchWithGemini(env, system, userMessages, errs); }
+      catch (e) { errs.push("gemini search " + ((e && e.name) || "error")); }
       if (found) {
+        if (found.sources && found.sources.length) progress({ step: "read", n: found.sources.length });
+        progress({ step: "results" });
         return reply(found.text, found.model + " +web", found.sources);
       }
     } else {
@@ -752,6 +844,8 @@ SEARCH AND IDENTITY
       if (!tav) errs.push("tavily failed");
     }
     if (tav) {
+      progress({ step: "read", n: tav.length });
+      progress({ step: "results" });
       system +=
         " Here are fresh web search results" + (today ? " (retrieved " + today + ")" : "") +
         ". Use them to answer the user's question with current facts. If they do not answer the question, say so." + SEARCH_RULES + "\n\n" +
@@ -762,13 +856,29 @@ SEARCH AND IDENTITY
     } else {
       searchFailed = true;
       system += " IMPORTANT: the live web search FAILED for this answer, so you have NO search results and NO internet access. Ignore the earlier statement that you have live Google Search." +
-        " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, tell the user to try again in a moment, and give only general background you are sure of, clearly marked as possibly outdated.";
-      searchNote = errs.slice(0, 2).join(" | ").slice(0, 260);
+        " You have NO internet access in this answer. Never say or imply that you checked, double-checked or looked up any website, sports page or source. Never present league tables, scores, fixtures, results, standings, prices, exchange rates, weather, news or who currently holds a job as current facts from memory. For such questions say plainly that you cannot check live data in this answer, and give only general background you are sure of, clearly marked as possibly outdated.";
+      console.error(JSON.stringify({ route: "search", error_code: "search_failed", detail: errs.slice(0, 3).join(" | ").slice(0, 300) }));
     }
   }
 
   // 2) Normal answer chain
   const messages = [{ role: "system", content: system }, ...userMessages];
+
+  // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; if it is busy or out of quota the normal chain below answers.
+  if (isCode && env.AI && !env.CODER_OFF) {
+    progress({ step: "code" });
+    try {
+      const out = await env.AI.run(env.CODER_MODEL || CODER_MODEL, { messages: messages, max_tokens: 5000, temperature: 0.2, stream: wantStream });
+      if (wantStream && out && typeof out.getReader === "function") {
+        return streamReply({ body: out }, "qwen2.5-coder-32b", webSources, usageInfo, "", "", "chat");
+      }
+      const ctext = out && (typeof out.response === "string" ? out.response : (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
+      if (ctext && String(ctext).trim()) return reply(String(ctext), "qwen2.5-coder-32b", webSources);
+    } catch (e) {
+      console.error(JSON.stringify({ route: "code", error_code: "coder_failed", detail: String((e && e.message) || e).slice(0, 160) }));
+    }
+  }
+  progress({ step: isCode ? "code" : "write" });
 
   const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
   const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
@@ -786,11 +896,14 @@ SEARCH AND IDENTITY
   const GEMINI_LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
   const fastModel = modelId === "neptune";
   const deepThink = modelId === "hiaru" || modelId === "tyra" || modelId === "manuva";
+  const hardTask = isHardRequest(userMessages, isCode);
   function addGroq() {
     if (hasImage) return;
-    add(env.GROQ_API_KEY, GROQ_URL, fastModel ? ["openai/gpt-oss-20b", "openai/gpt-oss-120b"] : ["openai/gpt-oss-120b", "openai/gpt-oss-20b"], {
-      reasoning_effort: (modelId === "hiaru" || modelId === "manuva") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida") ? "medium" : "low",
-      max_completion_tokens: (deepThink || body.sc) ? 6000 : (fastModel ? 2048 : 4096),
+    const big = !fastModel || hardTask;   // the fast model only handles light chat; real questions get the bigger model
+    add(env.GROQ_API_KEY, GROQ_URL, big ? ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] : ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], {
+      reasoning_effort: (modelId === "hiaru" || modelId === "manuva") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida" || hardTask) ? "medium" : "low",
+      max_completion_tokens: (deepThink || body.sc || isCode) ? 6000 : (hardTask ? 4096 : (fastModel ? 2048 : 4096)),
+      temperature: 0.5,
     });
   }
   if (modelId === "nova") {
@@ -823,14 +936,17 @@ SEARCH AND IDENTITY
   }
 
   const started = Date.now();
+  const route = hasImage ? "vision" : "chat";
+  let lastError = "models_cooling_down";
 
   for (const p of chain) {
-    if (Date.now() - started > 45000) break;
-    const key = p.url + "|" + p.model;
+    if (Date.now() - started > (hasImage ? 60000 : 45000)) break;
+    // Pictures have their own cooldown, so a bad picture cannot block text chat.
+    const key = route + "|" + p.url + "|" + p.model;
     if (cooldown[key] && cooldown[key] > Date.now()) continue;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, 20000);
+      const timer = setTimeout(function () { ctrl.abort(); }, hasImage ? 30000 : 20000);
       const res = await fetch(p.url, {
         method: "POST",
         headers: {
@@ -845,14 +961,18 @@ SEARCH AND IDENTITY
         let wait = 30000;
         if (res.status === 429) wait = 60000;
         if (res.status === 400 || res.status === 404) wait = 600000;
-        cooldown[key] = Date.now() + wait;
+        // With a picture, a 400 is usually about that picture, not the model.
+        if (!(hasImage && res.status === 400)) cooldown[key] = Date.now() + wait;
+        lastError = "http_" + res.status;
+        console.error(JSON.stringify({ route: route, error_code: lastError, model: p.model }));
         continue;
       }
       if (wantStream && res.body) {
         return streamReply(
           res, p.model, webSources, usageInfo,
-          searchFailed ? "*I could not search the web just now, so this answer may be out of date.*\n\n" : "",
-          footballFailed && fbDiag ? "\n\n_(feed note: " + fbDiag + ")_" : ""
+          "",
+          footballFailed && fbDiag ? "\n\n_(feed note: " + fbDiag + ")_" : "",
+          route
         );
       }
       const data = await res.json();
@@ -861,17 +981,75 @@ SEARCH AND IDENTITY
       if (text && String(text).trim()) {
         let out = String(text);
         if (footballFailed && fbDiag) out += "\n\n_(feed note: " + fbDiag + ")_";
-        if (searchFailed) {
-          out =
-            "*I could not search the web just now, so this answer may be out of date.*" +
-            "\n\n" + out;
-        }
         return reply(out, p.model, webSources);
       }
+      lastError = "empty_answer";
     } catch (e) {
-      // this model failed, try the next one
+      lastError = e && e.name === "AbortError" ? "timeout" : "fetch_error";
+      console.error(JSON.stringify({ route: route, error_code: lastError, model: p.model }));
     }
   }
 
-  return reply("Nesty is very busy right now. Please try again in a few minutes.");
+  return failReply(route, lastError);
+}
+
+// Entry point. For streamed chats it answers at once with an event stream, reports live steps
+// (searching, reading sites, writing...) while the work happens, then streams the answer.
+export async function onRequestPost(context) {
+  let wantStream = false;
+  let usage = null;
+  try {
+    const b = await context.request.clone().json();
+    wantStream = !!b.stream;
+    usage = b.usageInfo || null;
+  } catch (e) {}
+  if (!wantStream) return chatInner(context);
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const ts = new TransformStream();
+  const w = ts.writable.getWriter();
+  const send = function (o) { return w.write(enc.encode("data: " + JSON.stringify(o) + "\n\n")).catch(function () {}); };
+  (async function () {
+    let fin = null;
+    try {
+      const inner = await chatInner(Object.assign({}, context, { progress: function (s) { return send(s); } }));
+      const ct = inner.headers.get("Content-Type") || "";
+      if (ct.indexOf("text/event-stream") === 0 && inner.body) {
+        const reader = inner.body.getReader();
+        let buf = "";
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          await w.write(part.value);
+          buf += dec.decode(part.value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n\n")) > -1) {
+            const block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            const line = block.split("\n").filter(function (l) { return l.indexOf("data:") === 0; })[0];
+            if (!line) continue;
+            try { const o = JSON.parse(line.slice(5).trim()); if (o.done) fin = o; } catch (e) {}
+          }
+        }
+      } else {
+        const d = await inner.json();
+        const txt = String(d.reply || "");
+        const size = Math.max(24, Math.ceil(txt.length / 10));
+        for (let k = 0; k < txt.length; k += size) await send({ t: txt.slice(k, k + size) });
+        fin = Object.assign({ done: true }, d, usage || {});
+        await send(fin);
+      }
+    } catch (e) {
+      console.error(JSON.stringify({ route: "chat", error_code: "server_error", detail: String((e && e.message) || e).slice(0, 200) }));
+      fin = Object.assign({ done: true }, failData("chat", "server_error"), usage || {});
+      await send(fin);
+    }
+    try {
+      if (fin && (fin.failed || !fin.via)) { if (context.onFail) await context.onFail(); }
+      else if (fin && fin.via && context.onVia) context.onVia(fin.via);
+    } catch (e) {}
+    try { await w.close(); } catch (e) {}
+  })();
+  return new Response(ts.readable, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
 }
