@@ -6,7 +6,7 @@
     if (loading[src]) return loading[src];
     loading[src] = new Promise(function (res, rej) {
       var s = document.createElement("script");
-      s.src = src + "?v=55"; s.onload = res;
+      s.src = src + "?v=56"; s.onload = res;
       s.onerror = function () { delete loading[src]; rej(new Error("load")); };
       document.head.appendChild(s);
     });
@@ -35,4 +35,5 @@
   stub("goBrand", "/studio.js");
   stub("goOffice", "/centers.js");
   stub("goResearch", "/centers.js");
+  stub("openCodeStudio", "/code.js");
 })();
