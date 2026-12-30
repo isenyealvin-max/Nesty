@@ -51,7 +51,7 @@
       '<div class="main"><div class="pane" data-pane="files"><div class="bar">' + btn("newF", "New file") + btn("renF", "Rename") + btn("delF", "Delete") + btn("zip", "Download ZIP") + '</div><div id="csList"></div></div>' +
       '<div class="pane" data-pane="code"><div class="bar"><b id="csName" style="flex:1"></b>' + btn("save", "Save") + btn("copy", "Copy") + btn("down", "Download") + '</div><div id="csWrap"><pre id="csNums"></pre><div id="csBox"><pre id="csHi" aria-hidden="true"></pre><textarea id="csText" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code editor"></textarea></div></div></div>' +
       '<div class="side"><div class="pane" data-pane="preview"><div class="bar">' + btn("run", "Run / refresh") + btn("phone", "Phone size") + btn("wide", "Full width") + '</div><div id="csFrameBox"><iframe id="csFrame" title="Preview" sandbox="allow-scripts allow-forms allow-modals"></iframe></div><div id="csErr"></div></div>' +
-      '<div class="pane" data-pane="ai"><div id="csLog"></div><textarea id="csAsk" placeholder="Example: add a contact form to my page"></textarea><div class="bar">' + btn("send", "Send") + btn("undo", "Undo last change") + "</div></div></div></div>";
+      '<div class="pane" data-pane="ai"><div id="csLog"></div><textarea id="csAsk" placeholder="Example: add a contact form to my page"></textarea><div class="bar">' + btn("send", "Send") + btn("fix", "Fix preview errors") + btn("undo", "Undo last change") + "</div></div></div></div>";
     document.body.appendChild(root);
     root.addEventListener("click", function (e) { var b = e.target.closest("[data-a]"); if (b) A[b.getAttribute("data-a")](b); });
     el("csProj").onchange = function () { st.active = this.value; cur = names()[0]; undo = null; chat = []; save(); draw(); };
@@ -137,8 +137,11 @@
       } else {
         var p = /^@@FIND\n([\s\S]*?)\n@@REPLACE(?:\n([\s\S]*))?$/.exec(body.join("\n"));
         var at = p && out[n] !== undefined ? out[n].indexOf(p[1]) : -1;
-        if (at < 0 || out[n].indexOf(p[1], at + 1) >= 0) { bad.push(n + " (could not find one exact place to edit)"); continue; }
-        out[n] = out[n].slice(0, at) + (p[2] || "") + out[n].slice(at + p[1].length); done.push("Edited " + n);
+        var len = p ? p[1].length : 0;
+        if (at < 0 && p && out[n] !== undefined) { var loose = looseFind(out[n], p[1]); if (loose) { at = loose[0]; len = loose[1]; } }
+        else if (at >= 0 && out[n].indexOf(p[1], at + 1) >= 0) at = -1;
+        if (at < 0) { bad.push(n + " (could not find one exact place to edit)"); continue; }
+        out[n] = out[n].slice(0, at) + (p[2] || "") + out[n].slice(at + len); done.push("Edited " + n);
       }
     }
     Object.keys(out).forEach(function (n) {
@@ -150,8 +153,55 @@
     });
     return { files: out, done: done, bad: bad, text: text.join("\n").trim() };
   }
+  /* match lines while ignoring spacing; only if exactly one place matches */
+  function looseFind(text, find) {
+    var a = text.split("\n"), b = find.split("\n").map(function (x) { return x.trim(); }), hit = null;
+    for (var i = 0; i + b.length <= a.length; i++) {
+      if (b.every(function (x, j) { return a[i + j].trim() === x; })) {
+        if (hit) return null;
+        hit = [a.slice(0, i).join("\n").length + (i ? 1 : 0), a.slice(i, i + b.length).join("\n").length];
+      }
+    }
+    return hit;
+  }
+  /* check that the files agree with each other */
+  function check(files) {
+    var bad = [], js = "", html = "", all = Object.keys(files);
+    all.forEach(function (n) {
+      var t = files[n];
+      if (/\.js$/i.test(n)) js += "\n" + t;
+      if (!/\.html?$/i.test(n)) return;
+      html += "\n" + t;
+      t.replace(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, function (x, c) { js += "\n" + c; });
+      var ids = {}, dir = n.replace(/[^\/]*$/, ""), page = t.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, function (x) { return x.split(">")[0] + "></script>"; });
+      page.replace(/\sid=["']([^"']+)["']/g, function (x, id) { if (ids[id]) bad.push(n + ": the id " + id + " is used twice"); ids[id] = 1; });
+      page.replace(/<(?:script|link|img|a)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi, function (x, u) {
+        if (u.charAt(0) === "#") { if (u.length > 1 && !ids[u.slice(1)] && page.indexOf('id="' + u.slice(1) + '"') < 0) bad.push(n + ": the link " + u + " goes nowhere"); return; }
+        if (/^([a-z]+:|\/\/)/i.test(u)) return;
+        var p = u.replace(/^\.?\//, "").split(/[?#]/)[0];
+        if (p && files[dir + p] === undefined && files[p] === undefined) bad.push(n + ": missing file " + p);
+      });
+    });
+    html.replace(/\son[a-z]+=["']\s*(?:return\s+)?([A-Za-z_$][\w$]*)\s*\(/g, function (x, fn) {
+      if (["alert", "confirm", "prompt", "if"].indexOf(fn) < 0 && !new RegExp("function\\s+" + fn.replace(/\$/g, "\\$") + "\\b|\\b" + fn.replace(/\$/g, "\\$") + "\\s*=").test(js)) bad.push("The page calls " + fn + "() but no JavaScript defines it");
+    });
+    js.replace(/(?:getElementById\(\s*["']|querySelector\(\s*["']#)([\w-]+)["']\s*\)/g, function (x, id) {
+      var made = new RegExp("id\\s*=\\s*\\\\?[\"'`]" + id + "\\b|[\"']id[\"']\\s*,\\s*[\"']" + id + "\\b");
+      if (!made.test(html + js)) bad.push("JavaScript looks for #" + id + " but no element has that id");
+    });
+    return bad.filter(function (x, i) { return bad.indexOf(x) === i; }).slice(0, 12);
+  }
+  async function ask(content) {
+    var res = await fetch("/.netlify/functions/chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Nesty-Token": await getJwt() },
+      body: JSON.stringify({ studio: true, stream: false, messages: [{ role: "user", content: content.slice(0, 99000) }] }) });
+    var d = await res.json();
+    if (d.limited) return { error: "You have reached your message limit for now. Please try again later." };
+    if (!res.ok || !d.reply || !d.via) return { error: "That did not work. Check that you are signed in, then try again." };
+    try { noteUsage(d); } catch (e) {}
+    return d;
+  }
   function context(files) {
-    var room = 20000, s = "PROJECT FILES: " + Object.keys(files).join(", ") + "\n";
+    var room = 90000, s = "PROJECT FILES: " + Object.keys(files).join(", ") + "\n";
     [cur].concat(Object.keys(files).filter(function (n) { return n !== cur; })).forEach(function (n) {
       if (!n) return;
       var block = "\n@@FILE " + n + "\n" + files[n] + "\n@@END\n";
@@ -172,23 +222,28 @@
     busy = true; chat.push(["You", q]); el("csAsk").value = ""; chat.push(["Nesty", "Working on your files..."]); log();
     var answer;
     try {
-      var jwt = await getJwt();
-      var res = await fetch("/.netlify/functions/chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Nesty-Token": jwt },
-        body: JSON.stringify({ studio: true, stream: false, messages: [{ role: "user", content: (context(before) + (earlier ? "\nEARLIER:\n" + earlier : "") + (errs ? "\nPREVIEW ERRORS:\n" + errs : "") + "\n\nREQUEST: " + q).slice(0, 23900) }] }) });
-      var d = await res.json();
-      if (d.limited) answer = "You have reached your message limit for now. Please try again later.";
-      else if (!res.ok || !d.reply || d.needLogin || d.needVerify || d.needPassword) answer = "That did not work. Check that you are signed in, then try again.";
+      var d = await ask(context(before) + (earlier ? "\nEARLIER:\n" + earlier : "") + (errs ? "\nPREVIEW ERRORS:\n" + errs : "") + "\n\nREQUEST: " + q);
+      if (d.error) answer = d.error;
       else {
-        try { noteUsage(d); } catch (e) {}
-        var r = apply(String(d.reply), before);
-        if (r.done.length) {
-          /* keep anything you typed while Nesty was working */
-          var clash = Object.keys(r.files).filter(function (n) { return r.files[n] !== before[n] && p.files[n] !== before[n]; });
-          if (clash.length) r.bad.push("You edited " + clash.join(", ") + " while waiting, so nothing was changed. Send again.");
-          else { undo = { p: p, files: Object.assign({}, p.files) }; p.files = r.files; save(); }
-          if (clash.length) r.done = [];
+        var cost = d.cost || 1, r = apply(String(d.reply), before), done = r.done, note = r.text;
+        var problems = r.bad.concat(check(r.files));
+        if (done.length && problems.length || r.bad.length) {
+          chat[chat.length - 1][1] = "Checking and fixing problems..."; log();
+          var d2 = await ask(context(r.files) + "\n\nREQUEST: " + q + "\nSome changes are still wrong. Fix only these problems. If an edit failed, rewrite that whole file with @@FILE.\n" + problems.join("\n"));
+          if (!d2.error) {
+            cost += d2.cost || 1;
+            var r2 = apply(String(d2.reply), r.files);
+            r.files = r2.files; done = done.concat(r2.done);
+            /* a failed edit stays reported unless that file was changed in the repair */
+            var left = r.bad.filter(function (x) { return !r2.done.some(function (y) { return y.indexOf(x.split(" ")[0]) > -1; }); });
+            problems = left.concat(r2.bad, check(r2.files));
+          }
         }
-        answer = [r.text, r.done.join("\n"), r.bad.join("\n")].filter(Boolean).join("\n\n");
+        /* keep anything you typed while Nesty was working */
+        var clash = Object.keys(r.files).filter(function (n) { return r.files[n] !== before[n] && p.files[n] !== before[n]; });
+        if (clash.length) { done = []; problems = ["You edited " + clash.join(", ") + " while waiting, so nothing was changed. Send again."]; }
+        else if (done.length) { undo = { p: p, files: Object.assign({}, p.files) }; p.files = r.files; save(); }
+        answer = [note, done.length ? done.join("\n") : "No files were changed.", problems.length ? "Still not fixed:\n" + problems.filter(function (x, i) { return problems.indexOf(x) === i; }).join("\n") : "", "Used " + cost + (cost > 1 ? " messages." : " message.")].filter(Boolean).join("\n\n");
       }
     } catch (e) { answer = "Network problem. Please try again."; }
     busy = false;
@@ -196,6 +251,7 @@
     chat[chat.length - 1] = ["Nesty", answer];
     if (!cur) cur = names()[0];
     draw();
+    if (window.innerWidth >= 900) run();
   }
 
   var A = {
@@ -216,6 +272,10 @@
     phone: function () { el("csFrame").className = "phone"; },
     wide: function () { el("csFrame").className = ""; },
     send: send,
+    fix: function () {
+      if (!el("csErr").textContent) return say("No preview errors. Open Preview, tap your buttons, then try again.");
+      el("csAsk").value = "Fix the preview errors. Find the real cause."; send();
+    },
     undo: function () { if (busy || !undo || undo.p !== proj()) return say("Nothing to undo."); proj().files = undo.files; undo = null; if (proj().files[cur] === undefined) cur = names()[0]; save(); draw(); say("Last change undone"); }
   };
   window.openCodeStudio = function () { build(); load(); root.style.display = "flex"; draw(); tab(window.innerWidth >= 900 ? "ai" : "code"); if (window.innerWidth >= 900) run(); };

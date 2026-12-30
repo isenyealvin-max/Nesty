@@ -67,7 +67,7 @@
     if (VIEWS[view + "Init"]) VIEWS[view + "Init"]();
   };
   VIEWS.menu = function () {
-    var t = [["templates", "📝", "Templates and saved prompts"], ["todo", "✅", "To-do and reminders"], ["brief", "☀️", "Daily briefing"], ["call", "📞", "Call Nesty (voice)"], ["invite", "🎁", "Invite friends"], ["backup", "☁️", "Backup and restore"], ["display", "🔤", "Display and data saver"], ["code", "💻", "Code Studio"], ["help", "❓", "Help Center"]];
+    var t = [["templates", "📝", "Templates and saved prompts"], ["todo", "✅", "To-do and reminders"], ["brief", "☀️", "Daily briefing"], ["call", "📞", "Call Nesty (voice)"], ["invite", "🎁", "Invite friends"], ["backup", "☁️", "Backup and restore"], ["display", "🔤", "Display and data saver"], ["help", "❓", "Help Center"]];
     if (allowed("smart")) t.unshift(["study", "🎓", "Study Center"]);
     if (allowed("hiaru")) t.unshift(["biz", "💼", "Business tools"]);
     return '<div class="m">Handy tools around Nesty. Tap one.</div><div class="menu" style="margin-top:10px">' + t.map(function (x) { return '<button class="tile" data-go="' + x[0] + '"><i>' + x[1] + '</i>' + x[2] + '</button>'; }).join("") + '</div>';
@@ -81,7 +81,6 @@
     else if (g === "help") { closeHub(); if (window.openHelp) openHelp(); }
     else if (g === "study") { closeHub(); if (window.goStudy) goStudy(); }
     else if (g === "biz") { closeHub(); if (window.goBiz) goBiz(); }
-    else if (g === "code") { closeHub(); if (window.openCodeStudio) openCodeStudio(); }
     else openHub(g);
   });
 
@@ -258,7 +257,8 @@
       var p = document.createElement("button"); p.className = "cpbtn xb"; p.id = "xPrompts"; p.textContent = "📝 Prompts"; p.onclick = function () { openHub("templates"); };
       var m = document.createElement("button"); m.className = "cpbtn xb"; m.id = "xMore"; m.textContent = "✨ More"; m.onclick = function () { openHub("menu"); };
       var hb = document.createElement("button"); hb.className = "cpbtn xb"; hb.id = "xHelp"; hb.textContent = "💬 Help"; hb.onclick = function () { if (window.openHelp) openHelp(); };
-      row.appendChild(hb); row.appendChild(m);
+      var cs = document.createElement("button"); cs.className = "cpbtn xb"; cs.id = "xCode"; cs.textContent = "💻 Code"; cs.onclick = function () { if (window.openCodeStudio) openCodeStudio(); };
+      row.appendChild(cs); row.appendChild(hb); row.appendChild(m);
     }
     row.style.display = "";
     if (typeof syncModes === "function") syncModes();

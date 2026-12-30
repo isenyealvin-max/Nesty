@@ -640,8 +640,19 @@ async function handleChat(request, env, ctx) {
       return json(d);
     }
     track(env, ctx, ["d:{d}:via:" + String(d.via).slice(0, 60)]);
-    d.left = Math.max(0, lim.msg - r.used);
-    d.used = r.used;
+    let used = r.used;
+    /* Code Studio: big jobs cost more messages (1 for each 12,000 characters, at most 6) */
+    if (body.studio === true) {
+      const size = JSON.stringify(body.messages || []).length + String(d.reply || "").length;
+      d.cost = 1;
+      for (let i = 1; i < Math.min(6, 1 + Math.floor(size / 12000)); i++) {
+        const x = await mstub.hit(lim.msg, winOf(lim));
+        if (!x.ok) break;
+        used = x.used; d.cost += 1;
+      }
+    }
+    d.left = Math.max(0, lim.msg - used);
+    d.used = used;
     d.resetAt = r.resetAt;
     d.plan = plan.plan;
     return json(d);
