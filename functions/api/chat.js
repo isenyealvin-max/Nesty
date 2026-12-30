@@ -532,6 +532,7 @@ const NESTY_FACTS =
 
 // Only real user/assistant turns are accepted (no injected "system" messages), and each text is capped.
 const MAX_TEXT = 24000;
+const STUDIO_PROMPT = "You are Nesty Code Studio, an expert programmer working inside the user's project. You receive the project files and a REQUEST. Read the files first. Change only what the request needs and keep all other code exactly as it is. To create a file, or rewrite a very short one, write a line @@FILE path, then the whole file, then a line @@END. To change an existing file, write for each change: a line @@EDIT path, a line @@FIND, lines copied exactly from the file that appear only once, a line @@REPLACE, the new lines, then a line @@END. Never put these blocks inside markdown code fences and never shorten code with comments such as 'rest stays the same'. Make websites with HTML, CSS and JavaScript that work on phones. Never put API keys or passwords in code. Check your code for errors. Outside the blocks, explain briefly in simple words, in the user's language, what you created or changed. If the request is too vague to build, ask up to 3 short questions and write no blocks.";
 
 // Coding model on Cloudflare Workers AI (needs the AI binding that wrangler.jsonc already has).
 const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
@@ -685,6 +686,8 @@ async function chatInner(context) {
   const wantStream = !!body.stream;
   const place = String(body.place || "").replace(/[^\p{L}\p{N}\s,.\-']/gu, "").trim().slice(0, 120);
   let wantSearch = !!body.search;
+  const studio = body.studio === true && !body.help && !body.sc;
+  if (studio) { wantSearch = false; body.deep = false; }
 
   const hasImage = userMessages.some(function (m) {
     return (
@@ -707,7 +710,7 @@ async function chatInner(context) {
   let fbSources = [];
   let fbDiag = "";
   let footballFailed = false;
-  if (!hasImage && !body.help && !body.sc) {
+  if (!hasImage && !body.help && !body.sc && !studio) {
     const fb = await footballFacts(env, lastText(userMessages));
     liveFacts = fb.facts;
     fbSources = fb.sources;
@@ -715,7 +718,7 @@ async function chatInner(context) {
     footballFailed = fb.intent && !fb.facts;
     if (fb.intent) wantSearch = false;
   }
-  if (!liveFacts && !footballFailed && !wantSearch && !hasImage && !body.help && !body.sc) {
+  if (!liveFacts && !footballFailed && !wantSearch && !hasImage && !body.help && !body.sc && !studio) {
     wantSearch = await decideSearch(env, lastText(userMessages));
   }
 
@@ -758,8 +761,8 @@ SEARCH AND IDENTITY
   if (modelId === "hiaru" && !body.help) system += OFFICE_FILES;
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
-  const isCode = !hasImage && !body.help && !body.sc && isCodeRequest(userMessages);
-  const task = (!body.help && !body.sc) ? analyzeTask(userMessages, isCode, hasImage) : { kind: "general", needsClarify: false, complex: false, topic: "", framework: "" };
+  const isCode = studio || (!hasImage && !body.help && !body.sc && isCodeRequest(userMessages));
+  const task = (!body.help && !body.sc && !studio) ? analyzeTask(userMessages, isCode, hasImage) : { kind: "general", needsClarify: false, complex: false, topic: "", framework: "" };
   if (!body.help && !body.sc) system += SMART_RULES;
   if (isCode) system += CODE_RULES;
   if (task.needsClarify) {
@@ -867,6 +870,8 @@ SEARCH AND IDENTITY
   if (!body.sc) {
     system += " LANGUAGE (most important): reply entirely in the language, dialect and script of the user's LATEST message (for example Italian, Iraqi Arabic, Standard Arabic, Roman Urdu), including greetings, refusals, limits and error explanations. Do not fall back to English, do not mix in words from other languages (no stray Latin phrases), and write naturally as a native speaker would. Code and proper names stay as they are. Only use another language if the user asks for it.";
   }
+
+  if (studio) system = STUDIO_PROMPT;
 
   let searchFailed = false;
   let webSources = liveFacts ? fbSources : [];
