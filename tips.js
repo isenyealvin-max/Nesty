@@ -11,7 +11,7 @@
 
   /* ---------- notice when a feature is really used (wrap the functions people tap) ---------- */
   var WATCH = [
-    ["openStudyCenter", "sc"], ["goStudy", "sc"], ["openHelp", "help"], ["startVoiceMode", "voice"], ["toggleSpeak", "speak"],
+    ["openStudyCenter", "sc"], ["goStudy", "sc"], ["openHelp", "help"], ["openCodeStudio", "code"], ["startVoiceMode", "voice"], ["toggleSpeak", "speak"],
     ["shareMsg", "share"], ["reportWrong", "report"], ["goBiz", "biz"], ["openFeedback", "feedback"], ["pickModel", "model"], ["openPlans", "plans"],
     ["toggleDeep", "deep"], ["cycleWeb", "web"], ["openSettings", "settings"], ["newChat", "newchat"], ["goStudyTab", "sc"]
   ];
@@ -39,6 +39,7 @@
   var PROMPT = function (t) { return function () { prefill(t); }; };
   var HUB = function (v) { return function () { if (window.openHub) openHub(v); }; };
   var T = [
+    { id: "code", used: "code", cta: "Open Code Studio", txt: "💻 {name}, want to build a website? Tap Code above the message box: Nesty writes the files and you preview them.", go: function () { openCodeStudio(); } },
     { id: "img", used: "img", cta: "Make an image", txt: "🎨 {name}, have you tried image creation? Ask Nesty to draw anything and watch it appear!", go: PROMPT("Draw a ") },
     { id: "voice", used: "voice", cta: "Try voice mode", txt: "🎙️ Try voice mode, {name}: just talk and Nesty answers out loud, like a phone call.", go: function () { startVoiceMode(); } },
     { id: "speak", used: "speak", cta: "Hear answers", txt: "🔊 Turn on the speaker at the top and Nesty reads every answer to you.", go: function () { toggleSpeak(); } },
