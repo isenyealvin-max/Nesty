@@ -22,7 +22,7 @@ async function wikiInfo(prompt, wantPhoto) {
     if (q.length < 3) return null;
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 6000);
-    const r = await fetch("https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(q) + "&gsrlimit=1&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exchars=700&piprop=thumbnail&pithumbsize=800&format=json", { signal: ctrl.signal, headers: { "User-Agent": "NestyAI/1.0 (https://nestyai.nestyapp.workers.dev)" } });
+    const r = await fetch("https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(q) + "&gsrlimit=1&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exchars=700&piprop=thumbnail&pithumbsize=512&format=json", { signal: ctrl.signal, headers: { "User-Agent": "NestyAI/1.0 (https://nestyai.nestyapp.workers.dev)" } });
     clearTimeout(timer);
     if (!r.ok) return null;
     const d = await r.json();
@@ -113,22 +113,23 @@ async function captionFor(env, prompt) {
   } catch (e) { return ""; }
 }
 
-async function improvePrompt(env, prompt, notes) {
+async function improvePrompt(env, prompt, notes, editCount) {
   if (!env.GROQ_API_KEY) return prompt;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 8000);
+    const sysText = editCount > 0
+      ? (editCount > 1
+        ? "You write concise English edit instructions for a multi-image AI editor. The user provided " + editCount + " images: image 0 is the first/earlier picture, image 1 is the second/newly attached picture (and so on). Turn the user's request (in any language) into ONE clear English edit instruction of at most 70 words that explicitly tells how to combine or edit them using \"image 0\", \"image 1\", etc., while keeping faces, products, lighting and everything not asked to change consistent. Output only the instruction."
+        : "You write concise English edit instructions for an AI photo editor. Turn the user's request (in any language) into ONE clear English edit instruction of at most 65 words describing what to change in image 0 while keeping everything else the same. Output only the instruction.")
+      : "You write prompts for an AI image generator. Turn the user's request, in any language, into ONE vivid English image prompt of at most 70 words. Follow the user's instructions exactly. Unless the user clearly asks for another style (cartoon, anime, drawing, painting, logo, poster), ALWAYS ask for a photorealistic photograph, shot on a DSLR, natural light, real textures, accurate proportions. For real places and buildings use the reference notes to get the real shape, height, colours and surroundings right. Describe the subject, lighting and mood, and describe logos or brands by their shapes and colours. Never add random camera objects or stray text. If the user asks for text, quote it verbatim. If real people are named, ask for a stylised illustration instead of a photograph and do not use their names. Output only the prompt.";
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.GROQ_API_KEY },
       body: JSON.stringify({
         model: "openai/gpt-oss-20b",
         messages: [
-          {
-            role: "system",
-            content:
-              "You write prompts for an AI image generator. Turn the user's request, in any language, into ONE vivid English image prompt of at most 70 words. Follow the user's instructions exactly. Unless the user clearly asks for another style (cartoon, anime, drawing, painting, logo, poster), ALWAYS ask for a photorealistic photograph, shot on a DSLR, natural light, real textures, accurate proportions. For real places and buildings use the reference notes to get the real shape, height, colours and surroundings right. Describe the subject, lighting and mood, and describe logos or brands by their shapes and colours. If real people are named, ask for a stylised illustration instead of a photograph and do not use their names. Output only the prompt.",
-          },
+          { role: "system", content: sysText },
           { role: "user", content: prompt + (notes ? "\n\nReference notes: " + notes : "") },
         ],
         reasoning_effort: "low",
@@ -146,13 +147,48 @@ async function improvePrompt(env, prompt, notes) {
   }
 }
 
-// Google Nano Banana (gemini-2.5-flash-image). Makes and edits pictures.
-async function geminiImage(env, text, inputB64, mime) {
+function parseDataUrl(src) {
+  if (!src || typeof src !== "string") return null;
+  const mm = /^data:(image\/[\w.+-]+);base64,/.exec(src);
+  const mime = mm ? mm[1] : "image/jpeg";
+  const b64 = src.replace(/^data:image\/[\w.+-]+;base64,/, "").trim();
+  return b64 ? { b64: b64, mime: mime } : null;
+}
+
+function b64ToBlob(b64, mime) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime || "image/jpeg" });
+}
+
+// Cloudflare Workers AI FLUX.2 requires multipart/form-data with input_image_0, input_image_1, ...
+async function runFlux2(env, prompt, imgItems, steps) {
+  const form = new FormData();
+  form.append("prompt", String(prompt || "").slice(0, 2000));
+  form.append("steps", String(steps || 20));
+  (imgItems || []).slice(0, 4).forEach(function (it, idx) {
+    if (it && it.b64) form.append("input_image_" + idx, b64ToBlob(it.b64, it.mime || "image/jpeg"), "img" + idx + ".jpg");
+  });
+  const req = new Request("http://dummy", { method: "POST", body: form });
+  return env.AI.run("@cf/black-forest-labs/flux-2-dev", {
+    multipart: {
+      body: req.body,
+      contentType: req.headers.get("content-type") || "multipart/form-data",
+    },
+  });
+}
+
+// Google Nano Banana (gemini-2.5-flash-image). Makes and edits pictures (supports multiple input images).
+async function geminiImage(env, text, inputItems) {
   if (!env.GEMINI_API_KEY || gemCool > Date.now()) return null;
-  const parts = [{ text: text }];
-  if (inputB64) parts.unshift({ inlineData: { mimeType: mime || "image/jpeg", data: inputB64 } });
+  const parts = [];
+  (inputItems || []).slice(0, 3).forEach(function (it) {
+    if (it && it.b64) parts.push({ inlineData: { mimeType: it.mime || "image/jpeg", data: it.b64 } });
+  });
+  parts.push({ text: text });
   const ctrl = new AbortController();
-  const timer = setTimeout(function () { ctrl.abort(); }, 40000);
+  const timer = setTimeout(function () { ctrl.abort(); }, 45000);
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
@@ -168,7 +204,10 @@ async function geminiImage(env, text, inputB64, mime) {
     );
     clearTimeout(timer);
     if (!res.ok) {
-      gemCool = Date.now() + (res.status === 429 ? 10 * 60 * 1000 : 30 * 60 * 1000);
+      if (res.status === 429) gemCool = Date.now() + 5 * 60 * 1000;
+      else if (res.status === 401 || res.status === 403 || res.status === 404) gemCool = Date.now() + 15 * 60 * 1000;
+      else if (res.status >= 500) gemCool = Date.now() + 60 * 1000;
+      console.error("Gemini image error:", res.status);
       return null;
     }
     const d = await res.json();
@@ -214,7 +253,14 @@ export async function handleImage(request, env, d) {
   }
 
   const prompt = String(body.prompt || "").trim().slice(0, 600);
-  const inputImage = body.image || null;
+  const rawImages = Array.isArray(body.images) && body.images.length
+    ? body.images
+    : (body.image ? [body.image] : []);
+  const inputItems = rawImages.slice(0, 3).map(parseDataUrl).filter(Boolean);
+  const rawFlux = Array.isArray(body.fluxImages) && body.fluxImages.length
+    ? body.fluxImages.slice(0, 4).map(parseDataUrl).filter(Boolean)
+    : inputItems;
+  const hasEdit = inputItems.length > 0;
 
   if (!prompt) return json({ reply: "Tell me what picture to make or how to edit it." }, 400);
   const capP = captionFor(env, prompt);
@@ -238,59 +284,50 @@ export async function handleImage(request, env, d) {
   }
   const left = stb ? Math.max(0, limit - used) : undefined;
 
-  let b64In = "";
-  let mimeIn = "image/jpeg";
-  if (inputImage) {
-    const mm = /^data:(image\/[\w.+-]+);base64,/.exec(inputImage);
-    if (mm) mimeIn = mm[1];
-    b64In = String(inputImage).replace(/^data:image\/[\w.+-]+;base64,/, "");
-  }
-
   // 1) Look the subject up on the web so the picture is accurate (not for photo edits).
-  const notes = !inputImage && needsResearch(prompt) ? await researchSubject(env, prompt) : "";
+  const notes = !hasEdit && needsResearch(prompt) ? await researchSubject(env, prompt) : "";
 
-  // 2) Google Nano Banana first.
-  const gemText = inputImage
-    ? "Edit the attached picture exactly as asked and keep everything else the same. Request: " + prompt
+  // 2) Google Nano Banana first (supports single- and multi-image edits natively).
+  const gemText = hasEdit
+    ? (inputItems.length > 1
+      ? "You are given " + inputItems.length + " attached pictures in order (image 0 is the first/earlier picture, image 1 is the second/newly attached picture). Combine or edit them seamlessly exactly as asked while keeping faces, products, lighting and everything not asked to change consistent. Do not add watermarks or extra text unless asked. Request: " + prompt
+      : "Edit the attached picture (image 0) exactly as asked and keep everything else the same. Do not add watermarks or extra text unless asked. Request: " + prompt)
     : prompt +
       (notes ? "\n\nVisual reference notes from web research: " + notes : "") +
       (ART_STYLE.test(prompt) ? "" : "\n\n" + REAL_HINT) +
       "\n\nFollow the request exactly. If real people are named, draw a stylised illustration, not a photorealistic likeness. Do not add watermarks or extra text unless asked.";
-  const g = await geminiImage(env, gemText, b64In, mimeIn);
+  const g = await geminiImage(env, gemText, inputItems);
   if (g) {
     return json({ image: "data:" + g.mime + ";base64," + g.b64, left: left, caption: await capP });
   }
 
-  // 3) Backup: Cloudflare FLUX.
+  // 3) Backup: Cloudflare FLUX (FLUX.2 via multipart/form-data for edits & reference photos).
   if (!env.AI) {
     if (stb) await stb.refund();
     return json({ reply: "The picture maker is busy right now. Please try again in a few minutes." });
   }
   let refPhoto = "";
-  if (!inputImage && !ART_STYLE.test(prompt) && needsResearch(prompt)) {
+  if (!hasEdit && !ART_STYLE.test(prompt) && needsResearch(prompt)) {
     const w = await wikiInfo(prompt, true);
     if (w && w.b64) refPhoto = w.b64;
   }
-  const english = await improvePrompt(env, prompt, notes);
+  const english = await improvePrompt(env, prompt, notes, inputItems.length);
   if (BLOCK.test(english)) {
     if (stb) await stb.refund();
     return json({ reply: "I can't make that kind of picture. Please try something else." });
   }
   try {
     let out;
-    if (inputImage) {
-      out = await env.AI.run("@cf/black-forest-labs/flux-2-dev", {
-        prompt: english,
-        input_image: b64In,
-        steps: 20,
-      });
+    if (hasEdit) {
+      out = await runFlux2(env, english, rawFlux, 20);
     } else if (refPhoto) {
       try {
-        out = await env.AI.run("@cf/black-forest-labs/flux-2-dev", {
-          prompt: english + ". Use the attached reference photo of the real subject: copy its real shape, proportions, colours and details exactly. Photorealistic photograph, natural light, sharp focus, no text or logos added.",
-          input_image: refPhoto,
-          steps: 20,
-        });
+        out = await runFlux2(
+          env,
+          english + ". Use the attached reference photo (image 0) of the real subject: copy its real shape, proportions, colours and details exactly. Photorealistic photograph, natural light, sharp focus, no text or logos added.",
+          [{ b64: refPhoto, mime: "image/jpeg" }],
+          20
+        );
       } catch (e2) {
         out = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: (english + ". Photorealistic photograph, DSLR, natural light, real textures, high detail.").slice(0, 2000), steps: 8 });
       }
@@ -307,7 +344,9 @@ export async function handleImage(request, env, d) {
     if (stb) await stb.refund();
     console.error("Image error:", e);
     return json({
-      reply: "The picture maker is busy or could not edit the image. Please try again later.",
+      reply: hasEdit
+        ? "The picture editor could not finish that edit right now. Please try again in a moment (smaller photos work best)."
+        : "The picture maker is busy right now. Please try again later.",
     });
   }
 }

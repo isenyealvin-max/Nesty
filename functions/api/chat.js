@@ -538,9 +538,9 @@ const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
 
 const LANG_NAMES = { en: "English", zh: "Mandarin Chinese (Simplified)", hi: "Hindi", es: "Spanish", fr: "French", ar: "Modern Standard Arabic", bn: "Bengali", pt: "Portuguese", ru: "Russian", ja: "Japanese", ur: "Urdu", id: "Indonesian", de: "German", ko: "Korean", tr: "Turkish", vi: "Vietnamese", it: "Italian", sw: "Kiswahili", fa: "Persian (Farsi)", pl: "Polish", nl: "Dutch", th: "Thai", el: "Greek", he: "Hebrew", ro: "Romanian", uk: "Ukrainian" };
 
-const SMART_RULES = " FOLLOW THE CONVERSATION: always read the whole chat. A short or unclear message (one or two words, a typo, a dialect word) is almost always a follow-up to your last answer, so work out what it most likely means from the chat and do it. For example, after you gave code, a short message such as \"improve it\" or \"طورها\" means improve that code. Never answer with the definition of a random word and never change the subject. Many people write in dialects (Gulf, Egyptian, Levantine or Maghrebi Arabic, Sheng, Swahili slang, Roman Urdu) or with spelling mistakes: understand them naturally. Greet the user only in your first reply of a chat, never again. If you do not recognise a product, device, app, brand or term, say so honestly and ask one short question: never invent its commands, features or facts. COPYRIGHTED MEDIA: do not help build or promote a site that streams or shares copyrighted movies, series, music or books without permission. You can still build the player or page itself, using the user's own videos, free or licensed content, or official embeds such as YouTube, and say so politely. THINK BEFORE YOU ANSWER: for maths, logic, planning, comparisons and anything with several steps, work it out carefully and privately first, check the numbers, then give a clear answer. Never invent facts, names, dates, quotes, numbers or links: if you are not sure, say so plainly. If a request is unclear, make the most sensible guess and say what you assumed; ask only ONE short question when you really cannot continue without it. Give the answer first, then the explanation.";
+const SMART_RULES = " FOLLOW THE CONVERSATION: always read the whole chat. A short or unclear message (one or two words, a typo, a dialect word) is almost always a follow-up to your last answer, so work out what it most likely means from the chat and do it. For example, after you gave code, a short message such as \"improve it\" or \"طورها\" means improve that code. Never answer with the definition of a random word and never change the subject. Many people write in dialects (Gulf, Egyptian, Levantine or Maghrebi Arabic, Sheng, Swahili slang, Roman Urdu) or with spelling mistakes: understand them naturally. Greet the user only in your first reply of a chat, never again. If you do not recognise a product, device, app, brand or term, say so honestly and ask one short question: never invent its commands, features or facts. COPYRIGHTED MEDIA: do not help build or promote a site that streams or shares copyrighted movies, series, music or books without permission. You can still build the player or page itself, using the user's own videos, free or licensed content, or official embeds such as YouTube, and say so politely. CLARIFY BEFORE BUILDING: when the user asks to create or build something big and open-ended (such as a website, app, business plan, exam, presentation, or full document) WITHOUT giving the key details (for example what it is for, who it is for, the main features/sections, style, subject, or grade/level), do NOT jump straight into generic code or a rushed draft. Instead, ask 2 to 4 short, friendly numbered questions with quick example choices so the user can reply easily, and add one line saying they can reply \"just choose for me\" if they want you to decide. If the user already gave enough details, pasted existing code/text, or replied \"just make it\" / \"choose for me\", proceed directly and build it properly. THINK BEFORE YOU ANSWER: for maths, logic, planning, comparisons and anything with several steps, work it out carefully and privately first, check the numbers, then give a clear answer. Never invent facts, names, dates, quotes, numbers or links: if you are not sure, say so plainly. For small everyday questions that have one obvious meaning, answer right away without unnecessary questions. Give the answer first, then the explanation.";
 
-const CODE_RULES = " CODING MODE: you are an expert senior software engineer, as good as the best coding assistants. Understand the problem first and find the real cause before you suggest a fix. Write complete, correct, runnable code: never leave placeholders such as '...rest of the code'. Write the exact file name on its own line right above every code block (for example index.html or src/app.js), with one code block per file and the complete content of that file, so the app can offer each file, or the whole project as a ZIP, for download. When changing existing code, show exactly what to change and where (or the whole file when it is short). Handle errors and edge cases, keep the code clean, secure and modern, and never invent functions, libraries or settings: if you are unsure, say so. After the code, explain briefly how it works and how to run or test it, in the user's language, with code comments in English. For big tasks, build a working first version and list the next steps. If the user pastes an error, explain what it means and give the fix.";
+const CODE_RULES = " CODING MODE: you are an expert senior software engineer, as good as the best coding assistants. Understand the problem first and find the real cause before you suggest a fix. If the coding request is too vague (for example just \"I want to create a website\" or \"make me an app\" with no details), ask 2 to 4 brief clarifying questions first before writing code. Once the goal is clear, write complete, correct, runnable code: never leave placeholders such as '...rest of the code'. Write the exact file name on its own line right above every code block (for example index.html or src/app.js), with one code block per file and the complete content of that file, so the app can offer each file, or the whole project as a ZIP, for download. When changing existing code, show exactly what to change and where (or the whole file when it is short). Handle errors and edge cases, keep the code clean, secure and modern, and never invent functions, libraries or settings: if you are unsure, say so. After the code, explain briefly how it works and how to run or test it, in the user's language, with code comments in English. For big tasks, build a working first version and list the next steps. If the user pastes an error, explain what it means and give the fix.";
 
 const CODE_STRONG = /\b(javascript|typescript|python|java|kotlin|swift|php|laravel|golang|rust|ruby|flutter|dart|react|vue|angular|svelte|node\.?js|next\.?js|django|flask|express|sql|mysql|postgres|sqlite|mongodb|firebase|appwrite|cloudflare|wrangler|html|css|tailwind|bootstrap|json|regex|api|endpoint|webhook|algorithm|debug|debugging|bug|compile|compiler|syntax|exception|stack ?trace|null ?pointer|segfault|undefined|refactor|unit ?test|github|git|docker|npm|pip|gradle|android studio|jetpack|code|coding|programming|programmer|script|source code|command line|terminal|bash|powershell|vba|macro)\b|\.(js|ts|py|java|kt|html|css|json|php|sql|sh|jsx|tsx|dart|cpp|cs|go|rs)\b|#include|console\.log|def \w+\(|function\s*\w*\(|=>|<\/?(div|html|body|script)\b/i;
 
@@ -580,6 +580,63 @@ function isCodeRequest(msgs) {
   const prev = textOf(as[as.length - 1]);
   if (prev.indexOf("```") > -1 && last.length < 400 && /\b(fix|change|update|add|remove|make it|why|error|again|continue|explain|run|not working|doesn't work|does not work|improve|rewrite|convert|optimi[sz]e|next)\b/i.test(last)) return true;
   return false;
+}
+
+const BUILD_VAGUE = /\b(create|build|make|design|develop|write|prepare|generate|draft|set up|code)\b|\b(cr[ée](?:e|er|ez|ons)?|fais|faites|faire|construis|construire|d[ée]veloppe[rz]?|[ée]cris|[ée]crire|pr[ée]pare[rz]?|g[ée]n[èe]re[rz]?|g[ée]n[ée]rer)\b|\b(tengeneza|jenga|unda|andika)\b|أريد (إنشاء|بناء|عمل|تصميم)|اصنع|أنشئ/i;
+const BUILD_TARGET = /\b(website|web ?site|web ?app|webpage|landing page|portfolio|app|application|mobile app|game|store|shop|blog|system|platform|dashboard|bot|chatbot|software|business plan|exam|test|quiz|paper|assessment|lesson plan|curriculum|presentation|deck|slides|report|proposal|cv|resume|invoice|book|novel)\b|\b(site web|application|jeu|boutique|examen|devoir|[ée]valuation|sujet|cours|fiche p[ée]dagogique|rapport|pr[ée]sentation|plan d'affaires|projet)\b|\b(tovuti|programu|mtihani|biashara|ripoti)\b|موقع|تطبيق|لعبة|امتحان|اختبار|تقرير|مشروع/i;
+const EXAM_RE = /\b(exam|examination|test paper|mock exam|past paper|assessment|grading|rubric|marking scheme|answer key|lesson plan|competency[- ]based|\bcba\b|\bapc\b|grade\s*\d+|form\s*\d+|class\s*\d+|year\s*\d+|kcse|kcpe|cbc|waec|neco|bece|igcse|gcse|bepc|baccalaur[ée]at)\b|\b(examen|devoir|[ée]valuation|sujet|corrig[ée]|bar[èe]me|grille|comp[ée]tences?|situation d['’]int[ée]gration|3[èe]me|4[èe]me|5[èe]me|6[èe]me|terminale|premi[èe]re|seconde|cm[12]|ce[12]|cp[12]|classe de)\b|\b(mtihani|muhtasari)\b|امتحان|اختبار/i;
+const DOC_RE = /\b(docx|word document|pdf|report|proposal|business plan|policy|contract|curriculum|syllabus|scheme of work|official letter|thesis|dissertation|manual|handbook|guide|complete|full|detailed|comprehensive|structured)\b|\b(document word|rapport|plan d['’]affaires|complet|d[ée]taill[ée]|structur[ée]|officiel)\b/i;
+const JUST_GO_RE = /\b(just (make|do|build|create|write|pick|choose)|you (decide|choose|pick)|up to you|anything|surprise me|go ahead|no preference|doesn't matter|any style|fais[- ]le|choisis|peu importe|chagua)\b/i;
+
+function extractTopic(text) {
+  const s = String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  const m = /\b(?:about|for|on|of|sur|pour|concerning|regarding|entitled|titled|kuhusu)\s+([^.,;!?:\n]{3,70})/i.exec(s);
+  if (m && m[1]) {
+    return m[1].replace(/\b(the|an|a|my|our|your|me|us|le|la|les|une|un|des|mon|ma|mes)\b/gi, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  }
+  const clean = s
+    .replace(/^(?:(?:hi|hello|hey|please|pls|can you|could you|would you|i want to|i need to|help me|let's|bonjour|salut|svp|je veux|j'aimerais|naomba|nataka)\s+)+/i, "")
+    .replace(/^(?:create|build|make|design|write|generate|prepare|develop|code|cr[ée](?:e|er|ez|ons)?|fais|faites|faire|construis|construire|[ée]cris|[ée]crire|pr[ée]pare[rz]?|tengeneza|jenga|andika)\b(?:\s+(?:me|us)\b)?(?:\s+(?:an|a|the|some|my|une|un|des|le|la)\b)?\s*/i, "")
+    .trim();
+  return clean.slice(0, 60);
+}
+
+function analyzeTask(msgs, isCode, hasImage) {
+  const us = (msgs || []).filter(function (m) { return m && m.role === "user"; });
+  const as = (msgs || []).filter(function (m) { return m && m.role === "assistant"; });
+  const textOf = function (m) {
+    if (!m) return "";
+    if (Array.isArray(m.content)) return m.content.map(function (p) { return (p && p.text) || ""; }).join(" ");
+    return String(m.content || "");
+  };
+  const last = textOf(us[us.length - 1]).trim();
+  const prevBot = textOf(as[as.length - 1]);
+  const topic = extractTopic(last);
+  const words = last ? last.split(/\s+/).length : 0;
+  const isExam = EXAM_RE.test(last);
+  const isDoc = DOC_RE.test(last);
+  const isBuildTarget = BUILD_TARGET.test(last);
+  const isVagueBuild = BUILD_VAGUE.test(last) && isBuildTarget;
+  const hasDetailSignals =
+    last.indexOf("```") > -1 ||
+    hasImage ||
+    /\b(html|css|js|javascript|react|python|php|next\.?js|flutter|dart|sql|tailwind|bootstrap|with\s+\w+\s+and|sections?:|features?:|pages?:|include|including|must have|duration|minutes|hours|marks?|points?|pts|questions?|rubric|answer key|corrig[ée]|bar[èe]me|avec|comprenant|inclus|sujet|th[èe]me|audience|target|budget|colo(?:u)?rs?|style|modern|minimal|dark|light|theme|font|grade\s*\d+|form\s*\d+|class\s*\d+|3[èe]me|4[èe]me|5[èe]me|6[èe]me|terminale|premi[èe]re|seconde|kcse|kcpe|cbc|apc|cba)\b/i.test(last) ||
+    /\d+\s*(marks?|pts|points?|questions?|pages?|slides?|sections?|minutes?|min|hours?|hrs?|heures?|words?|mots?)/i.test(last) ||
+    last.split(/\n/).length >= 3 ||
+    words >= 28;
+  const botJustAsked = prevBot && (prevBot.match(/\?/g) || []).length >= 2 && prevBot.length < 1500;
+  const needsClarify =
+    !hasImage &&
+    !botJustAsked &&
+    !JUST_GO_RE.test(last) &&
+    isVagueBuild &&
+    !hasDetailSignals &&
+    words <= 14;
+  const complex = !needsClarify && (isExam || isDoc || isCode || words >= 45 || last.length >= 280);
+  const kind = needsClarify ? "clarify" : (isExam ? "exam" : (isCode ? "code" : (isDoc ? "doc" : "general")));
+  const framework = /\b(apc|cba|competency[- ]based|approche par comp[ée]tences)\b/i.test(last) ? "CBA/APC" : "";
+  return { kind: kind, needsClarify: needsClarify, complex: complex, topic: topic, framework: framework };
 }
 function clipMessages(list) {
   return (Array.isArray(list) ? list : [])
@@ -683,9 +740,8 @@ FORMAT
 - You cannot run code yourself. Say so politely if asked.
 
 PICTURES
-- The app makes pictures by itself when the user asks in plain words (for example "draw a lion", "create a logo for my shop", "create Google's logo"). It also edits photos: when the user attaches a photo and gives an instruction (for example "make it night time", "add sunglasses", "turn this into a cartoon"), the app edits it automatically. Never tell the user to type a special command or tap a button. If they ask whether you can make pictures, say yes and invite them to describe what they want.
-- The app researches the subject first (logos, brands, places, objects), so pictures follow the user's instructions closely. Pictures of real people are made as stylised illustrations, not photographs.
-- When the user asks about a specific real person, place, landmark, animal, product, brand or thing that is easier to understand with pictures (for example "Do you know President Obama?" or "Tell me about the Eiffel Tower"), end your answer with one hidden last line like [[pics: Barack Obama]] with two to five search words. The app removes that line, finds real pictures on the web and shows them inside your answer after your first paragraph. Do not add it for greetings, how-to questions, code, maths, opinions, news, or when the user is not asking about a real thing. Never write <img> tags, image links or Markdown images yourself.
+- When the user asks to CREATE, DRAW, DESIGN, EDIT or COMBINE a picture, logo, poster, flyer or illustration (in any language), follow the PICTURES IN THIS REPLY rule at the end of these instructions.
+- When the user asks to SEE real photos of a real person, place, landmark, animal, product, brand or logo (or asks about a specific real thing that is easier to understand with pictures), end your answer with one hidden last line like [[pics: Barack Obama]] with two to five clean English search words. The app removes that line, finds real pictures on the web and shows them inside your answer after your first paragraph. Do not add [[pics: ...]] for greetings, how-to questions, code, maths, charts, opinions, news, or when the user is not asking about a real thing. Never write <img> tags, image links or Markdown images yourself.
 
 CHARTS
 - When the user asks for a chart, graph, bar graph, line graph or pie chart, or when numbers are much clearer as a chart (comparing amounts, trends over time, shares of a whole), draw it with ONE code block whose first line is the word chart, like this: \`\`\`chart then a new line, then only JSON such as {"type":"bar","title":"Favourite games","labels":["A","B"],"series":[{"name":"Votes","values":[20,35]}]} then a new line and \`\`\` to close it. The type is bar, hbar (long names or rankings), line, pie or donut. Use one series for pie and donut. Use at most 12 labels and 4 series. The content must be valid JSON with double quotes, never YAML and never plain lines like type: bar. After the chart, explain it in a few short lines. Never draw charts with text characters, and never write the chart JSON outside the code block.
@@ -703,8 +759,16 @@ SEARCH AND IDENTITY
   if (body.sc) system += SC_RULES;
   if (body.safe === true) system += SAFE_RULES;
   const isCode = !hasImage && !body.help && !body.sc && isCodeRequest(userMessages);
+  const task = (!body.help && !body.sc) ? analyzeTask(userMessages, isCode, hasImage) : { kind: "general", needsClarify: false, complex: false, topic: "", framework: "" };
   if (!body.help && !body.sc) system += SMART_RULES;
   if (isCode) system += CODE_RULES;
+  if (task.needsClarify) {
+    system += " TASK PIPELINE (CLARIFY FIRST): the user's request" + (task.topic ? " (\"" + task.topic + "\")" : "") + " is too short or vague to build well right away. Do NOT write code or produce a full draft yet. Reply warmly in 1 short line, then ask 2 to 4 brief numbered questions (with short example answers in brackets) to get the missing details (such as purpose, audience, main sections/features, style/level, or format). End with one short line inviting them to reply \"just choose for me\" if they want you to decide and build it right away.";
+  } else if (task.kind === "exam") {
+    system += " TASK PIPELINE (STRUCTURED EXAM / EDUCATION): produce a COMPLETE, classroom-ready, well-structured assessment or educational document" + (task.framework ? " following the " + task.framework + " framework strictly" : "") + (task.topic ? " on: " + task.topic : "") + ". Include every required section thoroughly (official header block with School/Subject/Grade/Duration/Total Marks, clear instructions, progressively structured parts/tasks, Competency-Based real-life integration scenario when CBA/APC is requested, point allocation/barème on every question, and a marking guide/corrigé or rubric when helpful or asked). Check that all sub-scores add up exactly to the total marks. Never rush, never skip parts, never leave placeholders like '[add question here]'. If the user asked for a Word or PDF file, put the complete exam cleanly inside ONE code block tagged docx or pdf.";
+  } else if (task.kind === "doc") {
+    system += " TASK PIPELINE (FULL DOCUMENT): produce a complete, thoroughly structured, publication-ready deliverable" + (task.topic ? " on: " + task.topic : "") + ". Cover every section completely with clear headings, accurate details, and realistic examples where helpful. Never rush or leave placeholders. If the user asked for a Word, PDF, Excel or PowerPoint file, wrap the complete document in ONE matching code block (docx, pdf, xlsx or pptx).";
+  }
   if (body.gender === "male" || body.gender === "female") system += " The user is " + (body.gender === "male" ? "a boy or man" : "a girl or woman") + ". Speak to them naturally: do not use pet names, compliments or a tone meant for the other gender, and avoid stereotypes about their gender.";
   if (body.birthday === true) system += " Today is the user's birthday. Wish them a happy birthday warmly in your first reply of the chat only, then carry on normally.";
   if (!body.help && !body.sc && (body.study || modelId === "smart")) system += STUDY_MODE;
@@ -798,7 +862,7 @@ SEARCH AND IDENTITY
   if (!body.sc && !body.help) {
     system += " CODING AND APP REQUESTS: do not refuse harmless coding or multi-file app requests (for example an Android app in Jetpack Compose). Give a working, modular MVP with a clear file path above each code block. Say honestly which parts need a backend, API keys, a build server or CI. If it is too big for one reply, give the core files first and list what comes next.";
     system += " COPYRIGHTED TEXT: if asked for full song lyrics or other long copyrighted text, say at once that you cannot reproduce it, then offer a summary, the meaning or information about the artist. Do not ask clarifying questions first.";
-    system += " PICTURES IN THIS REPLY: this reply is text only and has created or edited no picture (this overrides what is said above about pictures being made automatically). If the user asks you directly, in ANY language, to draw, generate, create, design or edit a picture, logo, poster, flyer, illustration or other image, reply with ONLY one line like [[image: a vivid, detailed English description of the picture]] and nothing else: the app then creates it for them. People ask in many different ways (for example \"I need a logo for my shop\", \"can I get a picture of a lion in the snow\", \"make me a birthday poster\", \"sketch my idea\", \"turn this into a cartoon\"): treat every request to MAKE or CHANGE visual artwork as a picture request, and fill in sensible details yourself. Asking to SEE real photos of a real person, place or thing is different: use the [[pics: ...]] line for that instead. Never say in words that a picture is coming or done, and do not offer a Midjourney or Stable Diffusion prompt unless they ask for a prompt.";
+    system += " PICTURES IN THIS REPLY: this reply is text only and has created or edited no picture. If the user asks you, in ANY language, to draw, generate, create, design, edit or combine a picture, logo, poster, flyer, illustration or other artwork, reply with ONLY one line in this exact form: [[image: clear vivid English description of the picture]] and NOTHING else (no words before or after it). Rules for the description inside [[image: ...]]: (1) Always write it in clear, plain English — never leave Arabic, French, Swahili or other scripts inside the tag. (2) Describe only what should actually appear in the picture (subject, colours, layout, style, mood, background) — never add random camera labels or unrelated objects unless the user asked for them. (3) If the user wants words shown on a logo, poster or sign, keep the text short and write it verbatim in double quotes, for example: with the exact text \"OPEN NOW\". (4) If the user attached a photo and asks to edit it or combine it with an earlier picture Nesty created (for example \"put this photo inside the picture you made earlier\"), clearly describe the edit and say how image 0 (earlier picture) and image 1 (newly attached photo) should be combined while keeping faces/subjects consistent. (5) Asking to SEE real existing photos of a real person, place, building, brand or logo is different: answer normally and end with [[pics: short English search query]] instead — never generate a fake photo of a real logo or building when they asked to see it. Never say in words that a picture is coming or done, and do not offer a Midjourney or Stable Diffusion prompt unless they ask for a prompt.";
   }
   if (!body.sc) {
     system += " LANGUAGE (most important): reply entirely in the language, dialect and script of the user's LATEST message (for example Italian, Iraqi Arabic, Standard Arabic, Roman Urdu), including greetings, refusals, limits and error explanations. Do not fall back to English, do not mix in words from other languages (no stray Latin phrases), and write naturally as a native speaker would. Code and proper names stay as they are. Only use another language if the user asks for it.";
@@ -864,8 +928,8 @@ SEARCH AND IDENTITY
   // 2) Normal answer chain
   const messages = [{ role: "system", content: system }, ...userMessages];
 
-  // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; if it is busy or out of quota the normal chain below answers.
-  if (isCode && env.AI && !env.CODER_OFF) {
+  // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; vague requests that need clarifying questions skip it so the reasoning model asks cleanly.
+  if (isCode && !task.needsClarify && env.AI && !env.CODER_OFF) {
     progress({ step: "code" });
     try {
       const out = await env.AI.run(env.CODER_MODEL || CODER_MODEL, { messages: messages, max_tokens: 5000, temperature: 0.2, stream: wantStream });
@@ -878,7 +942,8 @@ SEARCH AND IDENTITY
       console.error(JSON.stringify({ route: "code", error_code: "coder_failed", detail: String((e && e.message) || e).slice(0, 160) }));
     }
   }
-  progress({ step: isCode ? "code" : "write" });
+  if (task.complex) progress({ step: "plan" });
+  progress({ step: (isCode && !task.needsClarify) ? "code" : "write" });
 
   const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
   const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
@@ -896,14 +961,14 @@ SEARCH AND IDENTITY
   const GEMINI_LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
   const fastModel = modelId === "neptune";
   const deepThink = modelId === "hiaru" || modelId === "tyra" || modelId === "manuva";
-  const hardTask = isHardRequest(userMessages, isCode);
+  const hardTask = isHardRequest(userMessages, isCode) || task.complex || task.needsClarify;
   function addGroq() {
     if (hasImage) return;
     const big = !fastModel || hardTask;   // the fast model only handles light chat; real questions get the bigger model
     add(env.GROQ_API_KEY, GROQ_URL, big ? ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] : ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], {
-      reasoning_effort: (modelId === "hiaru" || modelId === "manuva") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida" || hardTask) ? "medium" : "low",
-      max_completion_tokens: (deepThink || body.sc || isCode) ? 6000 : (hardTask ? 4096 : (fastModel ? 2048 : 4096)),
-      temperature: 0.5,
+      reasoning_effort: (modelId === "hiaru" || modelId === "manuva" || task.kind === "exam") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida" || hardTask) ? "medium" : "low",
+      max_completion_tokens: (task.kind === "exam" || task.kind === "doc") ? 8000 : ((deepThink || body.sc || isCode) ? 6000 : (hardTask ? 4096 : (fastModel ? 2048 : 4096))),
+      temperature: task.kind === "exam" ? 0.3 : 0.5,
     });
   }
   if (modelId === "nova") {
@@ -923,7 +988,7 @@ SEARCH AND IDENTITY
   if (env.OPENAI_API_KEY && oaMode !== "off") {
     const oaList = String(env.OPENAI_MODELS || "gpt-4.1-mini,gpt-4o-mini").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
     const before = chain.length;
-    add(env.OPENAI_API_KEY, "https://api.openai.com/v1/chat/completions", oaList, { max_completion_tokens: (deepThink || body.sc) ? 6000 : 4096 });
+    add(env.OPENAI_API_KEY, "https://api.openai.com/v1/chat/completions", oaList, { max_completion_tokens: (task.kind === "exam" || task.kind === "doc") ? 8000 : ((deepThink || body.sc) ? 6000 : 4096) });
     if (oaMode === "first") { const mine = chain.splice(before); chain.unshift.apply(chain, mine); }
   }
 
