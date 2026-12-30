@@ -778,8 +778,9 @@ window.RED_LOGO = function(px){
 <div id="updateBar"></div>
 
 <script>
-var VERSION = "V51";
+var VERSION = "V52";
 var VERSIONS = [
+  ["V52", "Smarter answers: Nesty now asks a few quick questions when a big request needs details, writes more complete exams and documents, and handles photo editing and combining two pictures much more reliably."],
   ["V51", "Small fixes: your language now loads faster and more reliably."],
   ["V50", "Nesty now understands follow-up messages and different ways of asking, thinks harder on real questions, creates pictures however you ask, and gives your code as real files you can download, or a whole project as a ZIP. Korean and Turkish are available too."],
   ["V49", "Korean and Turkish are now available. Change your language any time in Settings."],
@@ -1105,7 +1106,7 @@ vm_na:"Voice mode is not supported in this browser. Try Chrome.",vm_mic:"Please 
 });
 Object.assign(STR.en, {
   lg_title:"Choose your language", lg_sub:"Pick the language you want Nesty to use. You can change it later in Settings.", lg_device:"Your device language", lg_all:"All languages", lg_search:"Search language", lg_go:"Continue",
-  st_think:"Thinking", st_search:"Searching the web", st_read:"Reading {n} sites", st_results:"Bringing the results together", st_write:"Writing the answer", st_code:"Writing the code", st_img:"Looking at your picture", st_deep:"Researching many sources"
+  st_think:"Thinking", st_plan:"Planning the structure", st_search:"Searching the web", st_read:"Reading {n} sites", st_results:"Bringing the results together", st_write:"Writing the answer", st_code:"Writing the code", st_img:"Looking at your picture", st_deep:"Researching many sources"
 });
 /* ---------- Languages ----------
    The list below is in the order shown to people. A language shows up once its file exists in /lang
@@ -3070,8 +3071,17 @@ async function ask(){
   liveSteps = [];
   if(imgTag && !failed){
     var luImg = messages.filter(function(x){ return x.role === "user"; }).pop();
+    var luTxt = (luImg && luImg.text) || "";
+    var imgsForEdit = [];
+    var prevGen = lastGenImage();
+    if(luImg && luImg.image && luImg.image.data){
+      if(prevGen && COMBINE_RE.test(luTxt)) imgsForEdit.push(prevGen);
+      imgsForEdit.push(luImg.image.data);
+    }else if(prevGen && (COMBINE_RE.test(luTxt) || PREV_EDIT_RE.test(luTxt))){
+      imgsForEdit.push(prevGen);
+    }
     renderAll();
-    await makeImage(imgTag, (luImg && luImg.image && luImg.image.data) ? luImg.image.data : null);
+    await makeImage(imgTag, imgsForEdit.length ? imgsForEdit : null);
     return;
   }
   if(failed){ botMsg.status = "failed"; botMsg.errorCode = failed.errorCode; botMsg.route = failed.route; }
@@ -3090,7 +3100,9 @@ async function ask(){
 var imageNext = false;
 var creatingImg = false;
 var IMG_RE = /^\s*(\/image\s+|(please\s+|pls\s+|can you\s+|could you\s+|would you\s+|kindly\s+)?((draw|sketch|paint|illustrate|imagine|render|chora)\b(?!\s+(a\s+|an\s+|the\s+)?(conclusions?|tables?|charts?|graphs?|lines?|diagrams?|comparisons?|inferences?|attention))|(generate|create|make|design|produce|give|tengeneza)\s+(me\s+)?(an?\s+|the\s+|some\s+)?([\w'’-]+\s+){0,6}?(image|images|picture|pictures|pic|pics|photo|photos|illustration|drawing|painting|logo|poster|wallpaper|portrait|cartoon|artwork|picha|icon|banner|sticker|meme)\b))/i;
-var EDIT_RE = /\b(make|turn|change|add|remove|edit|convert|replace|put|give|transform|erase|colou?r|recolou?r|apply|blur|brighten|darken|cartoon|anime|night|sunglasses|background|filter|style|restyle|enhance|fix|crop|cut|swap)\b/i;
+var EDIT_RE = /\b(make|turn|change|add|remove|edit|convert|replace|put|place|insert|combine|merge|blend|overlay|integrate|give|transform|erase|colou?r|recolou?r|apply|blur|brighten|darken|cartoon|anime|night|sunglasses|background|filter|style|restyle|enhance|fix|crop|cut|swap)\b/i;
+var COMBINE_RE = /\b(earlier|previous|last|that|same)\s+(picture|image|pic|photo|one|logo|poster|drawing)|you (made|created|generated|drew)\b|\b(into|inside|onto|with)\s+(the|that|my|your)\s+(earlier|previous|last|generated|other)\b|\bcombine|merge|blend|overlay\b/i;
+var PREV_EDIT_RE = /\b(change|edit|make|turn|add|remove|put|place|replace|erase|brighten|darken|recolou?r|swap|fix|restyle)\s+(it|the|its|this|that)\b/i;
 var ASK_RE = /^\s*(what|who|where|when|why|how|is|are|does|do|describe|explain|tell|read|translate|summari[sz]e|solve|extract|identify|count|list)\b/i;
 var PIC_RE = /^\s*(please\s+|pls\s+)?(can you\s+|could you\s+|would you\s+)?(show|find|search( for)?|get|display|bring|let me see|i want to see|see)\s+(me\s+)?(some\s+|a few\s+|the\s+|an?\s+)?([\w'’.-]+\s+){0,6}?(pictures?|images?|photos?|pics?|logos?|picha)\b|\bwhat (does|do|did) .{2,70} look like\b|\bpicha za\b/i;
 var REAL_RE = /\b(current|latest|real|actual|official|original)\b/i, MAKE_RE = /\b(draw|design|cartoon|anime|illustration|sketch|paint|generate|imagine|logo for|poster for|for my)\b/i;
@@ -3208,6 +3220,24 @@ async function sweepPics(){
 }
 setTimeout(sweepPics, 15000);
 
+function lastGenImage(){
+  for(var i = messages.length - 1; i >= 0; i--){
+    var gm = messages[i];
+    if(gm && gm.role === "assistant" && gm.genImage && gm.genImage.data && !gm.genImage.own) return gm.genImage.data;
+  }
+  return "";
+}
+async function resizeForFlux(dataUrl){
+  try{
+    var pic = await loadPic(dataUrl);
+    var maxS = 512, k = Math.min(1, maxS / Math.max(pic.width, pic.height));
+    var c = document.createElement("canvas");
+    c.width = Math.max(64, Math.round(pic.width * k));
+    c.height = Math.max(64, Math.round(pic.height * k));
+    c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  }catch(e){ return dataUrl; }
+}
 async function makeImage(prompt, inputImage){
   if(loading) return;
   loading = true;
@@ -3216,12 +3246,19 @@ async function makeImage(prompt, inputImage){
   aborter = new AbortController();
   renderAll();
   try{
+    var imgList = Array.isArray(inputImage) ? inputImage.filter(Boolean).slice(0, 3) : (inputImage ? [inputImage] : []);
+    var fluxList = imgList.length ? await Promise.all(imgList.map(resizeForFlux)) : [];
     var jwt = await getJwt();
     var res = await fetch("/api/image", {
       method: "POST",
       headers: {"Content-Type":"application/json", "X-Nesty-Token": jwt},
       signal: aborter.signal,
-      body: JSON.stringify({prompt: prompt, image: inputImage || null})
+      body: JSON.stringify({
+        prompt: prompt,
+        image: imgList[0] || null,
+        images: imgList.length ? imgList : undefined,
+        fluxImages: fluxList.length ? fluxList : undefined
+      })
     });
     var data = await res.json();
     if(data.limited){
@@ -3289,7 +3326,11 @@ function send(){
     return;
   }
   var asImage = (!pendingFile && !pendingImage && (imageNext || wantsImage(text))) || (!pendingFile && !!pendingImage && wantsEdit(text));
-  var editImg = (asImage && pendingImage) ? pendingImage.data : null;
+  var editImgs = null;
+  if(asImage && pendingImage){
+    var prevGen = lastGenImage();
+    editImgs = (prevGen && COMBINE_RE.test(text)) ? [prevGen, pendingImage.data] : [pendingImage.data];
+  }
   if(asImage){
     if(imgLimitUntil > Date.now()){ showLimit("img"); return; }
   }else if(limitUntil > Date.now()){
@@ -3304,7 +3345,7 @@ function send(){
   if(asImage){
     imageNext = false;
     drawImg();
-    makeImage(text.replace(/^\s*\/image\s+/i, ""), editImg);
+    makeImage(text.replace(/^\s*\/image\s+/i, ""), editImgs);
     return;
   }
   deepFlag = deepOn;
