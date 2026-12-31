@@ -44,9 +44,9 @@ const PRICES_FULL = {
   platinum: { monthly: 999, yearly: 11988 },
   max: { monthly: 1599, yearly: 19188 },
 };
-/* CHRISTMAS OFFER: percent taken off every plan price (monthly and yearly). Set FESTIVE_OFF to 0 when the festive season ends.
+/* NEW YEAR OFFER: percent taken off every plan price (monthly and yearly). Set FESTIVE_OFF to 0 when the festive season ends.
    PRICES holds the prices that are really charged (M-Pesa, Paystack and activation checks all use PRICES). */
-const FESTIVE_OFF = 0;
+const FESTIVE_OFF = 10;
 const PRICES = {};
 Object.keys(PRICES_FULL).forEach(function (k) {
   PRICES[k] = {
@@ -554,7 +554,7 @@ async function handleChat(request, env, ctx) {
   if (env.LIMITER) {
     plan = await stub(env, "plan|" + user.$id).getPlan();
     lim = plan.lim || PLANS.free;
-    mstub = stub(env, user.$id);
+    mstub = stub(env, user.$id + (body.studio === true && body.repair === true ? "|fix" : ""));
     r = await mstub.hit(lim.msg, winOf(lim));
     if (!r.ok) {
       return json({ reply: "limit", limited: true, kind: "msg", resetAt: r.resetAt, plan: plan.plan }, 429);
@@ -641,18 +641,18 @@ async function handleChat(request, env, ctx) {
     }
     track(env, ctx, ["d:{d}:via:" + String(d.via).slice(0, 60)]);
     let used = r.used;
-    /* Code Studio: big jobs cost more messages (1 for each 12,000 characters, at most 6) */
+    /* Code Studio: big jobs cost more messages (1 for each 30,000 characters, at most 3) */
     if (body.studio === true) {
       const size = JSON.stringify(body.messages || []).length + String(d.reply || "").length;
       d.cost = 1;
-      for (let i = 1; i < Math.min(6, 1 + Math.floor(size / 12000)); i++) {
+      for (let i = 1; body.repair !== true && i < Math.min(3, 1 + Math.floor(size / 30000)); i++) {
         const x = await mstub.hit(lim.msg, winOf(lim));
         if (!x.ok) break;
         used = x.used; d.cost += 1;
       }
     }
-    d.left = Math.max(0, lim.msg - used);
-    d.used = used;
+    if (body.studio === true && body.repair === true) { d.cost = 0; delete d.left; delete d.used; }
+    else { d.left = Math.max(0, lim.msg - used); d.used = used; }
     d.resetAt = r.resetAt;
     d.plan = plan.plan;
     return json(d);
