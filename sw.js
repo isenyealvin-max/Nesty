@@ -1,4 +1,4 @@
-var CACHE = "nesty-v58";
+var CACHE = "nesty-v60";
 
 self.addEventListener("install", function (e) {
   e.waitUntil(

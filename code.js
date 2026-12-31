@@ -50,8 +50,8 @@
       '<div class="bar tabs">' + ["files", "code", "preview", "ai"].map(function (t) { return '<button data-a="tab" data-t="' + t + '">' + { files: "Files", code: "Code", preview: "Preview", ai: "Ask Nesty" }[t] + "</button>"; }).join("") + "</div>" +
       '<div class="main"><div class="pane" data-pane="files"><div class="bar">' + btn("newF", "New file") + btn("renF", "Rename") + btn("delF", "Delete") + btn("zip", "Download ZIP") + '</div><div id="csList"></div></div>' +
       '<div class="pane" data-pane="code"><div class="bar"><b id="csName" style="flex:1"></b>' + btn("save", "Save") + btn("copy", "Copy") + btn("down", "Download") + '</div><div id="csWrap"><pre id="csNums"></pre><div id="csBox"><pre id="csHi" aria-hidden="true"></pre><textarea id="csText" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code editor"></textarea></div></div></div>' +
-      '<div class="side"><div class="pane" data-pane="preview"><div class="bar">' + btn("run", "Run / refresh") + btn("phone", "Phone size") + btn("wide", "Full width") + '</div><div id="csFrameBox"><iframe id="csFrame" title="Preview" sandbox="allow-scripts allow-forms allow-modals"></iframe></div><div id="csErr"></div></div>' +
-      '<div class="pane" data-pane="ai"><div id="csLog"></div><textarea id="csAsk" placeholder="Example: add a contact form to my page"></textarea><div class="bar">' + btn("send", "Send") + btn("fix", "Fix preview errors") + btn("undo", "Undo last change") + "</div></div></div></div>";
+      '<div class="side"><div class="pane" data-pane="preview"><div class="bar">' + btn("run", "Run / refresh") + btn("test", "Test buttons") + btn("phone", "Phone size") + btn("wide", "Full width") + '</div><div id="csFrameBox"><iframe id="csFrame" title="Preview" sandbox="allow-scripts allow-forms allow-modals"></iframe></div><div id="csErr"></div></div>' +
+      '<div class="pane" data-pane="ai"><div id="csLog"></div><textarea id="csAsk" placeholder="Example: add a contact form to my page"></textarea><div class="bar">' + btn("send", "Send") + btn("test", "Test buttons") + btn("fix", "Fix preview errors") + btn("undo", "Undo last change") + "</div></div></div></div>";
     document.body.appendChild(root);
     root.addEventListener("click", function (e) { var b = e.target.closest("[data-a]"); if (b) A[b.getAttribute("data-a")](b); });
     el("csProj").onchange = function () { st.active = this.value; cur = names()[0]; undo = null; chat = []; save(); draw(); };
@@ -59,7 +59,8 @@
     t.oninput = function () { proj().files[cur] = t.value; paint(); clearTimeout(dirtyTimer); dirtyTimer = setTimeout(save, 600); };
     t.onscroll = sync;
     t.onkeydown = function (e) { if (e.key === "Tab") { e.preventDefault(); t.setRangeText("  ", t.selectionStart, t.selectionEnd, "end"); t.oninput(); } };
-    window.addEventListener("message", function (e) { if (e.source === el("csFrame").contentWindow && e.data && e.data.csErr) el("csErr").textContent += "Error: " + e.data.csErr + "\n"; });
+    window.addEventListener("message", function (e) { if (e.source === el("csFrame").contentWindow && e.data && e.data.csPage) return run(e.data.csPage);
+      if (e.source === el("csFrame").contentWindow && e.data && e.data.csErr) el("csErr").textContent += "Error: " + e.data.csErr + "\n"; });
   }
   function sync() { var t = el("csText"); el("csHi").scrollTop = el("csNums").scrollTop = t.scrollTop; el("csHi").scrollLeft = t.scrollLeft; }
   var TOK = /(\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?:^|\s)\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(<\/?[A-Za-z][\w-]*|>)|\b(var|let|const|function|return|if|else|for|while|class|new|import|export|from|def|async|await|try|catch|true|false|null|None|True|False|print)\b|\b(\d+(?:\.\d+)?)\b/g;
@@ -100,10 +101,16 @@
   }
 
   /* preview: put local CSS and JS inside the page */
-  function run() {
-    var f = proj().files, page = /\.html?$/i.test(cur || "") ? cur : names().filter(function (n) { return /(^|\/)index\.html?$/i.test(n); })[0] || names().filter(function (n) { return /\.html?$/i.test(n); })[0];
+  function pages(f) {
+    return Object.keys(f).filter(function (n) { return /\.html?$/i.test(n); }).sort(function (x, y) { return /index\.html?$/i.test(y) - /index\.html?$/i.test(x); });
+  }
+  function run(want) {
+    var f = proj().files, page = typeof want === "string" && f[want] !== undefined ? want : /\.html?$/i.test(cur || "") ? cur : pages(f)[0];
     el("csErr").textContent = "";
     if (!page) { el("csFrame").srcdoc = "<p style='font-family:sans-serif'>Add an .html file to see a preview. Python and other languages cannot run here.</p>"; return; }
+    el("csFrame").srcdoc = pageHtml(f, page);
+  }
+  function pageHtml(f, page) {
     var dir = page.replace(/[^\/]*$/, "");
     function find(u) { u = u.replace(/^\.?\//, "").split(/[?#]/)[0]; return f[dir + u] !== undefined ? f[dir + u] : f[u]; }
     var later = "";
@@ -117,10 +124,56 @@
     html = html.replace(/<\/body>/i, function (x) { return later + x; });
     if (later && html.indexOf(later) < 0) html += later;
     var hook = "<script>window.onerror=function(m,s,l){parent.postMessage({csErr:m+' (line '+l+')'},'*')};window.onunhandledrejection=function(e){parent.postMessage({csErr:String(e.reason)},'*')};" +
+      "addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&!/^([a-z]+:|\\/\\/|#)/i.test(h)&&/\\.html?($|[?#])/i.test(h)){e.preventDefault();parent.postMessage({csPage:h.split(/[?#]/)[0].replace(/^\\.?\\//,'')},'*')}});" +
       "try{localStorage.length}catch(e){var d={};Object.defineProperty(window,'localStorage',{value:{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}}}})}</scr" + "ipt>";
-    el("csFrame").srcdoc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (x) { return x + hook; }) : hook + html;
+    return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (x) { return x + hook; }) : hook + html;
   }
 
+  /* load each page in a hidden frame, fill the fields, click every button and collect errors */
+  var TESTER = "<script>(function(){var L=new WeakSet(),add=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(t){if(t==='click'||t==='submit')L.add(this);return add.apply(this,arguments)};" +
+    "add.call(window,'load',function(){setTimeout(function(){var seen=new WeakSet(),dead=[],n=0;" +
+    "function live(b){if(b.type==='submit'&&b.form&&(L.has(b.form)||b.form.onsubmit))return true;for(var x=b;x;x=x.parentNode){if(L.has(x)||x.onclick)return true}return L.has(window)||!!window.onclick}" +
+    "add.call(window,'submit',function(e){e.preventDefault()});" +
+    "for(var pass=0;pass<3;pass++)document.querySelectorAll('button,[onclick],input[type=button],input[type=submit]').forEach(function(b){if(seen.has(b)||n>40||!b.isConnected)return;seen.add(b);n++;" +
+    "if(!live(b))dead.push((b.textContent||b.value||b.id||'button').trim().slice(0,30));" +
+    "document.querySelectorAll('input,textarea').forEach(function(i){var v={text:'test',search:'',email:'a@b.co',number:'1',date:'2027-01-05',password:'Test1234',tel:'0700000000',textarea:'test'}[i.type];if(v!==undefined)i.value=v});" +
+    "try{b.click()}catch(e){}});" +
+    "parent.postMessage({csDone:n,dead:dead},'*')},300)})})()</scr" + "ipt>";
+  function testPage(files, page) {
+    return new Promise(function (done) {
+      var fr = document.createElement("iframe"), bad = [], timer;
+      fr.setAttribute("sandbox", "allow-scripts allow-forms");
+      fr.style.cssText = "position:fixed;left:-9999px;width:380px;height:700px";
+      function end(n) { clearTimeout(timer); window.removeEventListener("message", hear); fr.remove(); done({ n: n, bad: bad }); }
+      function hear(e) {
+        if (e.source !== fr.contentWindow || !e.data) return;
+        if (e.data.csErr) bad.push(page + ": " + e.data.csErr);
+        if (e.data.csDone !== undefined) { e.data.dead.forEach(function (d) { bad.push(page + ': the button "' + d + '" does nothing'); }); end(e.data.csDone); }
+      }
+      window.addEventListener("message", hear);
+      timer = setTimeout(function () { bad.push(page + ": the page did not finish loading"); end(0); }, 6000);
+      var html = pageHtml(files, page), cut = html.indexOf("</scr" + "ipt>") + 9; /* after the preview helper */
+      fr.srcdoc = html.slice(0, cut) + TESTER + html.slice(cut);
+      document.body.appendChild(fr);
+    });
+  }
+  async function test(files) {
+    var n = 0, bad = [], list = pages(files).slice(0, 6);
+    for (var i = 0; i < list.length; i++) { var r = await testPage(files, list[i]); n += r.n; bad = bad.concat(r.bad); }
+    return { n: n, pages: list.length, bad: bad.filter(function (x, i) { return bad.indexOf(x) === i; }).slice(0, 12) };
+  }
+  /* saved data that is damaged must not stop the whole page */
+  function safeStore(files) {
+    var done = [];
+    Object.keys(files).forEach(function (n) {
+      if (!/\.js$/i.test(n)) return;
+      var t = files[n].replace(/(try\s*\{[^{}]*)?JSON\.parse\(\s*localStorage\.getItem\(([^()]*)\)\s*\)/g, function (all, inTry, k) {
+        return inTry ? all : "(function () { try { return JSON.parse(localStorage.getItem(" + k + ")); } catch (e) { return null; } })()";
+      });
+      if (t !== files[n]) { files[n] = t; done.push("Protected saved data in " + n); }
+    });
+    return done;
+  }
   /* AI: read the reply's file blocks and apply them */
   function apply(reply, files) {
     var out = Object.assign({}, files), done = [], bad = [], text = [], lines = reply.replace(/\r/g, "").split("\n");
@@ -164,6 +217,41 @@
     }
     return hit;
   }
+  /* functions that buttons call from HTML, including HTML written inside JavaScript */
+  function handlers(text) {
+    var list = [];
+    text.replace(/\son(?:click|change|input|submit|keyup|keydown)=\\?["']\s*(?:return\s+)?([A-Za-z_$][\w$]*)\s*\(/g, function (x, n) { if (["alert", "confirm", "prompt", "if"].indexOf(n) < 0 && list.indexOf(n) < 0) list.push(n); });
+    return list;
+  }
+  /* the code that is outside every { } block, ignoring comments and text */
+  function topLevel(js) {
+    var bare = js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g, '""'), out = "", depth = 0;
+    for (var i = 0; i < bare.length; i++) {
+      var c = bare.charAt(i);
+      if (c === "{") depth++; else if (c === "}") depth--; else if (depth === 0) out += c;
+    }
+    return out;
+  }
+  function reachable(name, js) {
+    var n = name.replace(/\$/g, "\\$");
+    return new RegExp("window\\." + n + "\\s*=[^=]").test(js) || new RegExp("(?:function\\s+|(?:var|let|const)\\s+)" + n + "(?![\\w$])").test(topLevel(js));
+  }
+  /* a function hidden inside another one is made reachable without asking the AI */
+  function expose(files) {
+    var out = Object.assign({}, files), done = [], all = Object.keys(out);
+    var js = all.filter(function (n) { return /\.js$/i.test(n); }).map(function (n) { return out[n]; }).join("\n");
+    handlers(all.map(function (n) { return out[n]; }).join("\n")).forEach(function (name) {
+      if (name.indexOf("$") > -1 || reachable(name, js)) return;
+      all.some(function (f) {
+        if (!/\.js$/i.test(f)) return false;
+        var re = new RegExp("^([ \\t]*)((?:async\\s+)?function\\s+" + name + "\\s*\\()", "m");
+        if (!re.test(out[f])) return false;
+        out[f] = out[f].replace(re, "$1window." + name + " = " + name + ";\n$1$2"); js += "\nwindow." + name + " = " + name + ";";
+        done.push("Fixed a button: " + name + " in " + f); return true;
+      });
+    });
+    return { files: out, done: done };
+  }
   /* check that the files agree with each other */
   function check(files) {
     var bad = [], js = "", html = "", all = Object.keys(files);
@@ -182,8 +270,8 @@
         if (p && files[dir + p] === undefined && files[p] === undefined) bad.push(n + ": missing file " + p);
       });
     });
-    html.replace(/\son[a-z]+=["']\s*(?:return\s+)?([A-Za-z_$][\w$]*)\s*\(/g, function (x, fn) {
-      if (["alert", "confirm", "prompt", "if"].indexOf(fn) < 0 && !new RegExp("function\\s+" + fn.replace(/\$/g, "\\$") + "\\b|\\b" + fn.replace(/\$/g, "\\$") + "\\s*=").test(js)) bad.push("The page calls " + fn + "() but no JavaScript defines it");
+    handlers(html + js).forEach(function (fn) {
+      if (!reachable(fn, js)) bad.push("A button calls " + fn + "() but it is missing or hidden inside another function");
     });
     js.replace(/(?:getElementById\(\s*["']|querySelector\(\s*["']#)([\w-]+)["']\s*\)/g, function (x, id) {
       var made = new RegExp("id\\s*=\\s*\\\\?[\"'`]" + id + "\\b|[\"']id[\"']\\s*,\\s*[\"']" + id + "\\b");
@@ -226,19 +314,22 @@
       if (d.error) answer = d.error;
       else {
         var cost = d.cost || 1, r = apply(String(d.reply), before), done = r.done, note = r.text;
-        var problems = r.bad.concat(check(r.files));
-        if (done.length && problems.length || r.bad.length) {
-          chat[chat.length - 1][1] = "Checking and fixing problems..."; log();
-          var d2 = await ask(context(r.files) + "\n\nREQUEST: " + q + "\nSome changes are still wrong. Fix only these problems. If an edit failed, rewrite that whole file with @@FILE.\n" + problems.join("\n"));
-          if (!d2.error) {
-            cost += d2.cost || 1;
-            var r2 = apply(String(d2.reply), r.files);
-            r.files = r2.files; done = done.concat(r2.done);
-            /* a failed edit stays reported unless that file was changed in the repair */
-            var left = r.bad.filter(function (x) { return !r2.done.some(function (y) { return y.indexOf(x.split(" ")[0]) > -1; }); });
-            problems = left.concat(r2.bad, check(r2.files));
-          }
+        var fx = expose(r.files); r.files = fx.files; done = done.concat(fx.done, safeStore(r.files));
+        var t = done.length ? await test(r.files) : null, failed = r.bad;
+        var problems = failed.concat(check(r.files), t ? t.bad : []);
+        for (var round = 0; round < 2 && problems.length && (done.length || failed.length); round++) {
+          chat[chat.length - 1][1] = "Testing and fixing problems..."; log();
+          var d2 = await ask(context(r.files) + "\n\nREQUEST: " + q + "\nFix only these problems and create any missing or unfinished files. If an edit failed, rewrite that whole file with @@FILE.\n" + problems.join("\n"));
+          if (d2.error) break;
+          cost += d2.cost || 1;
+          var r2 = apply(String(d2.reply), r.files), fx2 = expose(r2.files);
+          r.files = fx2.files; done = done.concat(r2.done, fx2.done, safeStore(r.files));
+          failed = failed.filter(function (x) { return !r2.done.some(function (y) { return y.indexOf(x.split(" ")[0]) > -1; }); }).concat(r2.bad);
+          t = await test(r.files);
+          problems = failed.concat(check(r.files), t.bad);
         }
+        if (t && !problems.length) note += "\n\nPreview test: " + t.pages + " page(s) loaded and " + t.n + " button(s) clicked with no errors. Please still check that each does what you want.";
+        if (problems.length) note = "⚠️ This project is NOT working properly yet. See the list below.";
         /* keep anything you typed while Nesty was working */
         var clash = Object.keys(r.files).filter(function (n) { return r.files[n] !== before[n] && p.files[n] !== before[n]; });
         if (clash.length) { done = []; problems = ["You edited " + clash.join(", ") + " while waiting, so nothing was changed. Send again."]; }
@@ -272,6 +363,13 @@
     phone: function () { el("csFrame").className = "phone"; },
     wide: function () { el("csFrame").className = ""; },
     send: send,
+    test: async function () {
+      if (busy) return;
+      busy = true; say("Testing...");
+      var t = await test(Object.assign({}, proj().files));
+      busy = false; tab("preview");
+      el("csErr").textContent = t.bad.length ? t.bad.map(function (x) { return "Error: " + x; }).join("\n") + "\nOpen Ask Nesty and tap Fix preview errors." : t.pages ? t.n + " button(s) clicked, no errors." : "No .html page to test.";
+    },
     fix: function () {
       if (!el("csErr").textContent) return say("No preview errors. Open Preview, tap your buttons, then try again.");
       el("csAsk").value = "Fix the preview errors. Find the real cause."; send();
