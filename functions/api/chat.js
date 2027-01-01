@@ -903,6 +903,12 @@ SEARCH AND IDENTITY
   if (studio) system = STUDIO_PROMPT;
   else if (isCode) system += " CODE STUDIO RULE (this overrides every earlier coding instruction): in this normal chat you do not write, build, fix or change code, websites or apps. If the user asks for that, give no code. In 2 or 3 short friendly sentences, in their language, tell them to tap the 💻 Code button above the message box to open Code Studio, then tap Ask Nesty and type their request there (to fix their own code, first add it to a file there). If they only ask what a coding idea means, or are not asking about code at all, answer normally.";
 
+  /* reply in the language the person is writing in */
+  let said = typeof lastMsg === "string" ? lastMsg : (Array.isArray(lastMsg) ? lastMsg.map(function (x) { return x.text || ""; }).join(" ") : "");
+  if (studio) said = said.split("\nREQUEST: ").pop().split(/\n(?:Some changes are still wrong|Fix only these problems)/)[0];
+  said = said.trim().slice(0, 300);
+  const langRule = said ? "\n\nLANGUAGE RULE (highest priority, over every other instruction, including greetings): write your whole reply in the same language as the user's latest message, shown here only so you can see its language: " + JSON.stringify(said) + ". For example, if it is French, greet and answer in French. Keep code itself as code. If the message has no clear language (only code, numbers or an emoji), keep the language used earlier in the chat." : "";
+
   let searchFailed = false;
   let webSources = liveFacts ? fbSources : [];
 
@@ -961,7 +967,7 @@ SEARCH AND IDENTITY
   }
 
   // 2) Normal answer chain
-  const messages = [{ role: "system", content: system }, ...userMessages];
+  const messages = [{ role: "system", content: system + langRule }, ...userMessages];
 
   // Coding questions go to Qwen2.5-Coder 32B on Cloudflare first; vague requests that need clarifying questions skip it so the reasoning model asks cleanly.
   const bigStudio = studio && JSON.stringify(userMessages).length > 16000;
