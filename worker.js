@@ -1663,7 +1663,7 @@ async function handleTranslate(request, env, ctx) {
     const read = function (t) { try { const a = JSON.parse(String(t).slice(String(t).indexOf("["), String(t).lastIndexOf("]") + 1)); return Array.isArray(a) && a.length === need.length ? a : null; } catch (e) { return null; } };
     let got = null;
     try {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: "openai/gpt-oss-20b", messages: messages, reasoning_effort: "low", max_completion_tokens: 6000 }) });
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: "openai/gpt-oss-20b", messages: messages, reasoning_effort: "low", max_completion_tokens: 3000 }) });
       got = read((await r.json()).choices[0].message.content);
     } catch (e) {}
     if (!got && env.AI) {

@@ -57,7 +57,7 @@
   }
   function send() {
     var list = [], size = 0, forLang = lang;
-    Object.keys(waiting).some(function (k) { if (list.length >= 25 || size + k.length > 3000) return true; list.push(k); size += k.length; asked[k] = 1; delete waiting[k]; return false; });
+    Object.keys(waiting).some(function (k) { if (list.length && (list.length >= 12 || size + k.length > 1800)) return true; list.push(k); size += k.length; asked[k] = 1; delete waiting[k]; return false; });
     if (!list.length) return;
     fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: forLang, list: list }) })
       .then(function (r) { return r.json(); }).then(function (d) {
