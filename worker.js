@@ -1645,7 +1645,7 @@ async function handleTranslate(request, env, ctx) {
   let b;
   try { b = await request.json(); } catch (e) { return json({ error: "bad" }, 400); }
   const name = TR_LANGS[String(b.lang || "").slice(0, 2)];
-  const list = Array.isArray(b.list) ? b.list.slice(0, 25).map(function (x) { return String(x).slice(0, 600); }) : [];
+  const list = Array.isArray(b.list) ? b.list.slice(0, 25).map(function (x) { return String(x).slice(0, 2000); }) : [];
   if (!name || !list.length || list.join("").length > 4000) return json({ error: "bad" }, 400);
   const keys = await Promise.all(list.map(async function (s) {
     const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));

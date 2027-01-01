@@ -1,6 +1,6 @@
 /* Shows every screen in the chosen language. Only text written in Nesty's own files is translated, never what users type. */
 (function () {
-  var FILES = ["/index.html", "/study.js", "/extras.js", "/business.js", "/studio.js", "/centers.js", "/plans.js", "/code.js", "/help.js", "/tips.js", "/notify.js", "/privacy.html", "/terms.html"];
+  var FILES = ["/index.html", "/study.js", "/extras.js", "/business.js", "/studio.js", "/centers.js", "/plans.js", "/code.js", "/help.js", "/tips.js", "/notify.js", "/currency.js", "/sw-ui.js", "/contact.js", "/privacy.html", "/terms.html"];
   var SKIP = "script,style,textarea,pre,code,[translate=no],.msg,#list,#csList,#csProj,#csName,#csLog,#csHi,#csNums,.memItem";
   var ATTRS = ["placeholder", "title", "aria-label"];
   var lang = "", cache = {}, corpus = "", loading = null, state = new WeakMap(), waiting = {}, asked = {}, timer;
@@ -10,9 +10,18 @@
       .then(function (all) { corpus = all.join("\n").replace(/\\(['"])/g, "$1").replace(/&amp;/g, "&").replace(/&rsquo;|\\u2019/g, "’").replace(/\s+/g, " "); }));
   }
   function ours(s) {
-    if (s.length > 600 || s.indexOf("@") > -1 || !/[A-Za-z]{2}/.test(s)) return false;
+    if (s.length > 2000 || s.indexOf("@") > -1 || !/[A-Za-z]{2}/.test(s)) return false;
     var parts = s.split(/[^A-Za-z ,.'’!?:;()&\/-]+/).map(function (x) { return x.trim(); }).filter(function (x) { return /[A-Za-z]{2}/.test(x); });
-    return parts.length > 0 && parts.every(function (x) { return corpus.indexOf(x) > -1; });
+    /* lists such as "Tyra or Omni smart" */
+    if (/ or /.test(s) && s.split(" or ").every(function (x) { return corpus.indexOf(x.trim()) > -1; })) return true;
+    return parts.length > 0 && parts.every(found);
+  }
+  /* whole phrase from the app, or two phrases joined together by the code */
+  function found(x) {
+    if (corpus.indexOf(x) > -1) return true;
+    var w = x.split(" ");
+    for (var i = 1; i < w.length; i++) if (corpus.indexOf(w.slice(0, i).join(" ")) > -1 && corpus.indexOf(w.slice(i).join(" ")) > -1) return true;
+    return false;
   }
   /* returns the translation if known, otherwise queues it */
   function tr(text) {
@@ -65,5 +74,7 @@
   }
   new MutationObserver(later).observe(document.body, { childList: true, subtree: true, characterData: true });
   setInterval(function () { if (getLang() !== lang) later(); }, 1000);
+  /* try again later for anything the translator could not do */
+  setInterval(function () { asked = {}; later(); }, 30000);
   later();
 })();

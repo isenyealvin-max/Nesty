@@ -279,14 +279,20 @@
     });
     return bad.filter(function (x, i) { return bad.indexOf(x) === i; }).slice(0, 12);
   }
-  async function ask(content) {
+  async function ask(content, repair) {
     var res = await fetch("/.netlify/functions/chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Nesty-Token": await getJwt() },
-      body: JSON.stringify({ studio: true, stream: false, messages: [{ role: "user", content: content.slice(0, 99000) }] }) });
+      body: JSON.stringify({ studio: true, repair: !!repair, stream: false, messages: [{ role: "user", content: content.slice(0, 99000) }] }) });
     var d = await res.json();
     if (d.limited) return { error: "You have reached your message limit for now. Please try again later." };
     if (!res.ok || !d.reply || !d.via) return { error: "That did not work. Check that you are signed in, then try again." };
-    try { noteUsage(d); } catch (e) {}
+    if (!repair) try { noteUsage(d); } catch (e) {}
     return d;
+  }
+  /* the short status lines are put in the language of the request */
+  async function inLang(q, lines) {
+    var d = await ask("\nREQUEST: " + q + "\nBuild nothing and write no blocks. Only translate these lines into the language of that request, one per line, keeping file names and numbers:\n" + lines, true);
+    var out = d.error ? "" : String(d.reply).trim();
+    return out && out.indexOf("@@") < 0 ? out : lines;
   }
   function context(files) {
     var room = 90000, s = "PROJECT FILES: " + Object.keys(files).join(", ") + "\n";
@@ -313,15 +319,16 @@
       var d = await ask(context(before) + (earlier ? "\nEARLIER:\n" + earlier : "") + (errs ? "\nPREVIEW ERRORS:\n" + errs : "") + "\n\nREQUEST: " + q);
       if (d.error) answer = d.error;
       else {
-        var cost = d.cost || 1, r = apply(String(d.reply), before), done = r.done, note = r.text;
+        var cost = d.cost || 1, last = "", r = apply(String(d.reply), before), done = r.done, note = r.text;
         var fx = expose(r.files); r.files = fx.files; done = done.concat(fx.done, safeStore(r.files));
         var t = done.length ? await test(r.files) : null, failed = r.bad;
         var problems = failed.concat(check(r.files), t ? t.bad : []);
-        for (var round = 0; round < 2 && problems.length && (done.length || failed.length); round++) {
+        for (var round = 0; round < 2 && problems.length && (done.length || failed.length) && problems.join() !== last; round++) {
+          last = problems.join();
+          var broken = names().filter(function (n) { return failed.some(function (x) { return x.indexOf(n + " (") === 0; }); });
           chat[chat.length - 1][1] = "Testing and fixing problems..."; log();
-          var d2 = await ask(context(r.files) + "\n\nREQUEST: " + q + "\nFix only these problems and create any missing or unfinished files. If an edit failed, rewrite that whole file with @@FILE.\n" + problems.join("\n"));
+          var d2 = await ask(context(r.files) + "\n\nREQUEST: " + q + "\nFix only these problems and create any missing or unfinished files. If an edit failed, rewrite that whole file with @@FILE.\n" + problems.join("\n") + (broken.length ? "\nYour edit to " + broken.join(", ") + " failed. Send the COMPLETE new " + broken.join(", ") + " with @@FILE. Do not use @@EDIT for it." : ""), true);
           if (d2.error) break;
-          cost += d2.cost || 1;
           var r2 = apply(String(d2.reply), r.files), fx2 = expose(r2.files);
           r.files = fx2.files; done = done.concat(r2.done, fx2.done, safeStore(r.files));
           failed = failed.filter(function (x) { return !r2.done.some(function (y) { return y.indexOf(x.split(" ")[0]) > -1; }); }).concat(r2.bad);
@@ -334,7 +341,9 @@
         var clash = Object.keys(r.files).filter(function (n) { return r.files[n] !== before[n] && p.files[n] !== before[n]; });
         if (clash.length) { done = []; problems = ["You edited " + clash.join(", ") + " while waiting, so nothing was changed. Send again."]; }
         else if (done.length) { undo = { p: p, files: Object.assign({}, p.files) }; p.files = r.files; save(); }
-        answer = [note, done.length ? done.join("\n") : "No files were changed.", problems.length ? "Still not fixed:\n" + problems.filter(function (x, i) { return problems.indexOf(x) === i; }).join("\n") : "", "Used " + cost + (cost > 1 ? " messages." : " message.")].filter(Boolean).join("\n\n");
+        var status = [done.length ? done.filter(function (x, i) { return done.indexOf(x) === i; }).join("\n") : "No files were changed.", problems.length ? "Still not fixed:\n" + problems.filter(function (x, i) { return problems.indexOf(x) === i; }).join("\n") : "", "Used " + cost + (cost > 1 ? " messages." : " message.") + " Repair tries are free."].filter(Boolean).join("\n\n");
+        if (!/^[\x00-\x7F]*$/.test(q) || /\b(je|le|la|une|des|bonjour|por|una|el|na|ya|wa|kwa|habari|ich|und|der)\b/i.test(q)) status = await inLang(q, status);
+        answer = [note, status].filter(Boolean).join("\n\n");
       }
     } catch (e) { answer = "Network problem. Please try again."; }
     busy = false;
