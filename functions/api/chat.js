@@ -368,6 +368,29 @@ function lastText(msgs) {
   return String(m.content || "");
 }
 // Used only when the AI search check below is unavailable or fails.
+/* Clock questions are worked out directly: no AI, no search, instant and exact. */
+function instantAnswer(text, tz, now) {
+  const t = String(text || "").toLowerCase().replace(/[’']/g, "").replace(/\bwhats\b/g, "what is").replace(/[?!.,]+/g, " ").replace(/\b(nesty|please|pls|now|right|exactly|currently|hey|hi)\b/g, " ").replace(/\s+/g, " ").trim();
+  const newYear = /^(how (long|much time|many (hours|minutes|days))( is| are)?( left| remaining)?( is there)?( to| till| until| before| for)( the)?( coming| next)? new ?year( 20\d\d)?|countdown to( the)? new ?year( 20\d\d)?)$/.test(t);
+  const time = /^(what is the time|what time is it|current time|time|saa ngapi)$/.test(t);
+  const date = /^(what is (the|todays|today) date( today)?|what (day|date) is (it|today)( today)?|what is today|leo ni tarehe ngapi)$/.test(t);
+  if (!newYear && !time && !date) return "";
+  let zone = tz || "UTC", p = {};
+  const opts = { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" };
+  let fmt;
+  try { fmt = new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: zone }, opts)); }
+  catch (e) { zone = "UTC"; fmt = new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: zone }, opts)); }
+  const d = now || new Date();
+  fmt.formatToParts(d).forEach(function (x) { p[x.type] = Number(x.value); });
+  const where = " (" + zone.replace(/_/g, " ") + " time)";
+  if (time) return "It is **" + String(p.hour).padStart(2, "0") + ":" + String(p.minute).padStart(2, "0") + "**" + where + " 🕒";
+  if (date) return "Today is **" + new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d) + "** 📅";
+  const left = Math.floor((Date.UTC(p.year + 1, 0, 1) - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)) / 60000);
+  const parts = [[Math.floor(left / 1440), "day"], [Math.floor(left / 60) % 24, "hour"], [left % 60, "minute"]]
+    .filter(function (x) { return x[0] > 0; }).map(function (x) { return x[0] + " " + x[1] + (x[0] > 1 ? "s" : ""); });
+  return (p.month === 1 && p.day === 1 ? "Happy New Year " + p.year + "! 🎉 For the next one: there " : "There ") + (parts.length && /^1 /.test(parts[0]) ? "is" : "are") + " **" + (parts.join(", ") || "less than 1 minute") + "** left until New Year " + (p.year + 1) + where + " 🎆";
+}
+
 const SEARCH_FALLBACK = /\b(today|latest|news|current|price|weather|score|results|oggi|notizie|hoy|noticias|hoje|aujourd|heute|leo|aaj)\b|اليوم|أخبار|سعر|आज|今天|最新/i;
 async function decideSearch(env, text) {
   text = String(text || "").trim();
@@ -375,7 +398,7 @@ async function decideSearch(env, text) {
   if (!env.GROQ_API_KEY) return SEARCH_FALLBACK.test(text);
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(function () { ctrl.abort(); }, 4500);
+    const timer = setTimeout(function () { ctrl.abort(); }, 2500);
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.GROQ_API_KEY },
@@ -532,7 +555,7 @@ const NESTY_FACTS =
 
 // Only real user/assistant turns are accepted (no injected "system" messages), and each text is capped.
 const MAX_TEXT = 24000;
-const STUDIO_PROMPT = "You are Nesty Code Studio, an expert programmer working inside the user's project. You receive the project files and a REQUEST. Read the files first. Change only what the request needs and keep all other code exactly as it is. Before answering, check that: functions used by onclick are global (prefer addEventListener); text typed by users is never put into innerHTML without escaping; the chosen filter and search stay applied after every change; saved data is read inside try/catch; pages use min-height, not a fixed 100vh height; general button styles never hide which button is active; every function named in HTML exists in the JavaScript; every id and class used by JavaScript exists; missing elements are checked before use; every button and form does something, and forms use preventDefault; search and category filters work together from one shared state; cart counts add up quantities, totals update, saved data is validated and an empty cart cannot check out; all linked files exist; there are no duplicate ids, functions or listeners. Change every file the fix affects. Do not claim anything you did not write in a block, and never say it was tested. To create a file, or rewrite a very short one, write a line @@FILE path, then the whole file, then a line @@END. To change an existing file, write for each change: a line @@EDIT path, a line @@FIND, lines copied exactly from the file that appear only once, a line @@REPLACE, the new lines, then a line @@END. Never put these blocks inside markdown code fences and never shorten code with comments such as 'rest stays the same'. Make websites with HTML, CSS and JavaScript that work on phones. Use as many files as the project needs, not just three: several pages, and separate files in css/ and js/ folders, all correctly linked. If everything will not fit in one reply, finish whole files first. Never put API keys or passwords in code. Check your code for errors. Outside the blocks, explain briefly in simple words, in the user's language, what you created or changed. If the request is too vague to build, ask up to 3 short questions and write no blocks.";
+const STUDIO_PROMPT = "You are Nesty Code Studio, an expert programmer working inside the user's project. You receive the project files and a REQUEST. Read the files first. Change only what the request needs and keep all other code exactly as it is. Before answering, check that: functions used by onclick are global (prefer addEventListener); text typed by users is never put into innerHTML without escaping; the chosen filter and search stay applied after every change; saved data is read inside try/catch; pages use min-height, not a fixed 100vh height; general button styles never hide which button is active; every function named in HTML exists in the JavaScript; every id and class used by JavaScript exists; missing elements are checked before use; every button and form does something, and forms use preventDefault; search and category filters work together from one shared state; cart counts add up quantities, totals update, saved data is validated and an empty cart cannot check out; all linked files exist; there are no duplicate ids, functions or listeners. Change every file the fix affects. Do not claim anything you did not write in a block, and never say it was tested. To create a file, or rewrite a very short one, write a line @@FILE path, then the whole file, then a line @@END. If an existing file has fewer than 200 lines, always rewrite the whole file with @@FILE. Only for longer files, write for each change: a line @@EDIT path, a line @@FIND, lines copied exactly from the file that appear only once, a line @@REPLACE, the new lines, then a line @@END. Never put these blocks inside markdown code fences and never shorten code with comments such as 'rest stays the same'. Make websites with HTML, CSS and JavaScript that work on phones. Use as many files as the project needs, not just three: several pages, and separate files in css/ and js/ folders, all correctly linked. If everything will not fit in one reply, finish whole files first. Never put API keys or passwords in code. Check your code for errors. Outside the blocks, explain briefly in simple words, in the user's language, what you created or changed. If the request is too vague to build, ask up to 3 short questions and write no blocks.";
 
 // Coding model on Cloudflare Workers AI (needs the AI binding that wrangler.jsonc already has).
 const CODER_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
@@ -687,6 +710,11 @@ async function chatInner(context) {
   const wantStream = !!body.stream;
   const place = String(body.place || "").replace(/[^\p{L}\p{N}\s,.\-']/gu, "").trim().slice(0, 120);
   let wantSearch = !!body.search;
+  const lastMsg = userMessages.length ? userMessages[userMessages.length - 1].content : "";
+  if (!body.help && !body.sc && !body.studio && typeof lastMsg === "string" && lastMsg.length < 90) {
+    const quick = instantAnswer(lastMsg, context.request.cf && context.request.cf.timezone);
+    if (quick) return reply(quick, "clock");
+  }
   const studio = body.studio === true && !body.help && !body.sc;
   if (studio) { wantSearch = false; body.deep = false; }
 
@@ -970,11 +998,13 @@ SEARCH AND IDENTITY
   const fastModel = modelId === "neptune";
   const deepThink = modelId === "hiaru" || modelId === "tyra" || modelId === "manuva";
   const hardTask = isHardRequest(userMessages, isCode) || task.complex || task.needsClarify;
+  // short everyday questions do not need long thinking
+  const light = !hardTask && !isCode && !body.sc && !body.deep && !deepThink && String(lastText(userMessages)).length < 140;
   function addGroq() {
     if (hasImage) return;
     const big = !fastModel || hardTask;   // the fast model only handles light chat; real questions get the bigger model
     add(env.GROQ_API_KEY, GROQ_URL, big ? ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] : ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], {
-      reasoning_effort: (modelId === "hiaru" || modelId === "manuva" || task.kind === "exam") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida" || hardTask) ? "medium" : "low",
+      reasoning_effort: light ? "low" : (modelId === "hiaru" || modelId === "manuva" || task.kind === "exam") ? "high" : (deepThink || modelId === "smart" || modelId === "nuvida" || hardTask) ? "medium" : "low",
       max_completion_tokens: (task.kind === "exam" || task.kind === "doc") ? 8000 : ((deepThink || body.sc || isCode) ? 6000 : (hardTask ? 4096 : (fastModel ? 2048 : 4096))),
       temperature: task.kind === "exam" ? 0.3 : 0.5,
     });
@@ -1023,7 +1053,7 @@ SEARCH AND IDENTITY
     if (cooldown[key] && cooldown[key] > Date.now()) continue;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, p.wait || (hasImage ? 30000 : 20000));
+      const timer = setTimeout(function () { ctrl.abort(); }, p.wait || (hasImage ? 30000 : (light ? 7000 : (wantStream ? 12000 : 20000))));
       const res = await fetch(p.url, {
         method: "POST",
         headers: {
@@ -1062,6 +1092,7 @@ SEARCH AND IDENTITY
       }
       lastError = "empty_answer";
     } catch (e) {
+      if (e && e.name === "AbortError") cooldown[key] = Date.now() + 60000; // skip a slow model for a while
       lastError = e && e.name === "AbortError" ? "timeout" : "fetch_error";
       console.error(JSON.stringify({ route: route, error_code: lastError, model: p.model }));
     }
